@@ -14,6 +14,50 @@ const cors = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
+// ---------- Sending email (Resend) ----------
+type Mail = { from: string; to: string[]; subject: string; html: string };
+/** Addresses that can never receive mail (test and reserved domains, e.g. test accounts @example.com) */
+const undeliverable = (e: string) => /@(?:[^@]+\.)?(?:example\.(?:com|org|net)|test|invalid|localhost|local)$/i.test(e.trim());
+/**
+ * Sends the messages in batches of 100. If the email service refuses a batch (often because of
+ * one bad address), the messages in it are sent one at a time so everyone else still gets theirs.
+ */
+async function sendAll(key: string, messages: Mail[]): Promise<{ sent: number; failedTo: Set<string>; lastError: string }> {
+  const failedTo = new Set<string>();
+  let sent = 0;
+  let lastError = '';
+  const post = (url: string, body: unknown) =>
+    fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  for (let i = 0; i < messages.length; i += 100) {
+    const batch = messages.slice(i, i + 100);
+    const res = await post('https://api.resend.com/emails/batch', batch);
+    if (res.ok) {
+      sent += batch.length;
+      continue;
+    }
+    const detail = await res.json().catch(() => ({}));
+    lastError = String(detail?.message || `Email service returned ${res.status}`);
+    console.error(`[mail] batch of ${batch.length} refused (${res.status}): ${lastError}`);
+    // Sending limit reached: the rest would fail too
+    if (res.status === 429) {
+      messages.slice(i).forEach((m) => failedTo.add(m.to[0]));
+      break;
+    }
+    for (const m of batch) {
+      const one = await post('https://api.resend.com/emails', m);
+      if (one.ok) sent++;
+      else {
+        failedTo.add(m.to[0]);
+        const d = await one.json().catch(() => ({}));
+        lastError = String(d?.message || `Email service returned ${one.status}`);
+        console.error(`[mail] one email to ${m.to[0].replace(/^[^@]*/, '***')} refused (${one.status}): ${lastError}`);
+      }
+      await new Promise((r) => setTimeout(r, 550)); // the email service allows about 2 requests a second
+    }
+  }
+  return { sent, failedTo, lastError };
+}
+
 const COURSE_BY_ROLE: Record<string, string> = {
   'admin.bsit': 'BSIT',
   'admin.beed': 'BEED',
@@ -26,7 +70,7 @@ const INVITE_EVERY_DAYS = 30;
 
 const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
-const isEmail = (s: unknown) => typeof s === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim());
+const isEmail = (s: unknown) => typeof s === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim()) && !undeliverable(s);
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -50,7 +94,20 @@ Deno.serve(async (req) => {
   }
   const course = role === 'admin' ? String(body.course || '') : COURSE_BY_ROLE[role];
   if (!COURSES.includes(course)) return json({ error: 'Choose a program' }, 400);
-  const minYears = Math.max(0, Math.min(5, Number(body.minYears ?? 1)));
+  // Remind alumni whose record was not updated after this moment (chosen as a date and time).
+  // Older app versions send minYears instead.
+  let cutoff: Date | null = null;
+  if (body.updatedBefore) {
+    const d = new Date(String(body.updatedBefore));
+    if (Number.isNaN(d.getTime()) || d.getTime() > Date.now() + 60_000) return json({ error: 'Choose a date and time that is not in the future' }, 400);
+    cutoff = d;
+  } else {
+    const minYears = Math.max(0, Math.min(5, Number(body.minYears ?? 1)));
+    if (minYears > 0) {
+      cutoff = new Date();
+      cutoff.setFullYear(cutoff.getFullYear() - minYears);
+    }
+  }
   const note = String(body.message || '').slice(0, 1000);
   const audience = ['accounts', 'invite', 'both'].includes(body.audience) ? body.audience : 'accounts';
 
@@ -64,18 +121,13 @@ Deno.serve(async (req) => {
   const signature = `<p>Thank you,<br/>${escapeHtml(sender)}<br/>${escapeHtml(senderTitle)}<br/>OCCIDENTAL MINDORO STATE UNIVERSITY</p>`;
   const notRemoved = (r: any) => r.data?.archived !== true;
 
-  type Mail = { from: string; to: string[]; subject: string; html: string };
   const emails: Mail[] = [];
   const invited: { record_id: string; course: string; email: string; sent_by: string }[] = [];
 
   // 1) Alumni with an account: reminder to update
   if (audience === 'accounts' || audience === 'both') {
     let query = admin.from('alumni_records').select('email, data').eq('course', course).not('user_id', 'is', null);
-    if (minYears > 0) {
-      const cutoff = new Date();
-      cutoff.setFullYear(cutoff.getFullYear() - minYears);
-      query = query.lt('updated_at', cutoff.toISOString());
-    }
+    if (cutoff) query = query.lt('updated_at', cutoff.toISOString());
     const { data: rows, error } = await query;
     if (error) return json({ error: error.message }, 500);
     for (const r of (rows || []).filter(notRemoved).filter((x: any) => isEmail(x.email))) {
@@ -154,26 +206,11 @@ Deno.serve(async (req) => {
 
   if (emails.length === 0) return json({ ok: true, sent: 0, invited: 0, skippedRecent });
 
-  let sent = 0;
-  for (let i = 0; i < emails.length; i += 100) {
-    const res = await fetch('https://api.resend.com/emails/batch', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(emails.slice(i, i + 100)),
-    });
-    if (!res.ok) {
-      const detail = await res.json().catch(() => ({}));
-      // Remember the invitations that did go out before the error
-      const invitedSent = invited.filter((v) => emails.slice(0, sent).some((e) => e.to[0] === v.email));
-      if (invitedSent.length) await admin.from('graduate_invites').insert(invitedSent);
-      return json({ error: detail?.message || `Email service returned ${res.status}`, sent }, 502);
-    }
-    sent += emails.slice(i, i + 100).length;
-  }
-
-  if (invited.length) {
-    for (let i = 0; i < invited.length; i += 500) await admin.from('graduate_invites').insert(invited.slice(i, i + 500));
-  }
-  await admin.from('reminder_log').insert({ course, sent_by: caller.user.id, recipients: sent, min_years: minYears });
-  return json({ ok: true, sent, invited: invited.length, reminded: sent - invited.length, skippedRecent });
+  const { sent, failedTo, lastError } = await sendAll(resendKey, emails);
+  // Only invitations that actually went out count toward "at most once every 30 days"
+  const invitedSent = invited.filter((v) => !failedTo.has(v.email));
+  for (let i = 0; i < invitedSent.length; i += 500) await admin.from('graduate_invites').insert(invitedSent.slice(i, i + 500));
+  if (!sent && failedTo.size) return json({ error: lastError, sent: 0 }, 502);
+  await admin.from('reminder_log').insert({ course, sent_by: caller.user.id, recipients: sent, updated_before: cutoff ? cutoff.toISOString() : null });
+  return json({ ok: true, sent, failed: failedTo.size, invited: invitedSent.length, reminded: sent - invitedSent.length, skippedRecent });
 });

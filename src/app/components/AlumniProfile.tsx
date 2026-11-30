@@ -808,14 +808,9 @@ function AlumniProfileView({ currentUser, onUpdateProfile, onSaved, gate, onDisc
                     {t('If you find work, choose Employed or Self-Employed and add the job.')}
                   </p>
                 ) : currentJobs.length === 0 ? (
-                  <button
-                    type="button"
-                    onClick={openNewJob}
-                    className="w-full rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground hover:bg-muted/40"
-                  >
-                    <Plus size={18} className="mx-auto mb-1" />
-                    {t('No current job yet. Click here to add it.')}
-                  </button>
+                  <p className="w-full rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+                    {t('No current job yet. Use Add job to add one.')}
+                  </p>
                 ) : (
                   <div className="space-y-2">
                     {currentJobs.map((j) => (

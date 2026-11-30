@@ -8,7 +8,7 @@ import { facebookUrl, capitalizeWords, feedbackTone, FeedbackTone } from '@/lib/
 import { programName, PROGRAMS } from '@/lib/programs';
 import { toast } from 'sonner';
 import { confirmDialog } from './ConfirmDialog';
-import { useAlumniRecords, AlumniRecord, currentJob, isEmployed, ageFrom, patchRecord } from '@/lib/alumni';
+import { useAlumniRecords, AlumniRecord, currentJob, isEmployed, ageFrom, patchRecord, surnameFirst } from '@/lib/alumni';
 
 const statusClass = (s: string) =>
   s === 'Employed'
@@ -61,10 +61,12 @@ export function AlumniRecords({ userRole }: AlumniRecordsProps) {
     }
 
     // 2. Text Search Match
-    const fullName = `${record.givenName} ${record.lastName}`.toLowerCase();
+    // Search works with either order ("donalyn abad", "abad donalyn", "abad, donalyn")
+    const plain = (t: string) => t.toLowerCase().replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
+    const fullName = plain(`${record.givenName} ${record.lastName} | ${record.lastName} ${record.givenName} ${record.middleName || ''}`);
     const matchesSearch =
-      fullName.includes(searchQuery.toLowerCase()) ||
-      record.email.toLowerCase().includes(searchQuery.toLowerCase());
+      fullName.includes(plain(searchQuery)) ||
+      (record.email || '').toLowerCase().includes(searchQuery.toLowerCase().trim());
 
     // 3. Batch Filter
     const matchesBatch = filterBatch === 'all' || record.batch === filterBatch;
@@ -358,7 +360,7 @@ export function AlumniRecords({ userRole }: AlumniRecordsProps) {
                 <div key={record.id} className="bg-card rounded-2xl p-5 shadow-sm space-y-4">
                   <div className="flex justify-between items-start gap-2">
                     <div>
-                      <h4 className="font-bold text-foreground text-base">{record.givenName} {record.lastName}</h4>
+                      <h4 className="font-bold text-foreground text-base">{surnameFirst(record)}</h4>
                       <p className="text-xs text-muted-foreground break-all">{record.email}</p>
                     </div>
                     <span
@@ -417,7 +419,7 @@ export function AlumniRecords({ userRole }: AlumniRecordsProps) {
                     {paged.pageItems.map((record) => (
                       <tr key={record.id} className="hover:bg-muted/20 transition-colors">
                         <td className="px-6 py-4">
-                          <div className="font-semibold text-foreground">{record.givenName} {record.lastName}</div>
+                          <div className="font-semibold text-foreground">{surnameFirst(record)}</div>
                           <div className="text-xs text-muted-foreground">{record.email}</div>
                         </td>
                         <td className="px-6 py-4">
@@ -501,7 +503,7 @@ export function AlumniRecords({ userRole }: AlumniRecordsProps) {
                 <div className="flex justify-between items-start gap-4">
                   <div>
                     <h4 className="font-extrabold text-foreground text-lg">
-                      {r.givenName} {r.lastName}
+                      {surnameFirst(r)}
                     </h4>
                     <p className="text-xs text-muted-foreground flex items-center gap-1.5 mt-0.5">
                       <GraduationCap size={13} /> {r.course} • Batch {r.batch}
@@ -654,7 +656,7 @@ function RecordDetailModal({
               {record.givenName[0]}{record.lastName[0]}
             </div>
             <div>
-              <h3 className="text-xl sm:text-2xl font-black text-foreground leading-tight">{record.givenName} {record.lastName}</h3>
+              <h3 className="text-xl sm:text-2xl font-black text-foreground leading-tight">{surnameFirst(record)}</h3>
               <p className="text-sm text-muted-foreground mt-0.5">{record.course} · {record.batch}</p>
             </div>
           </div>

@@ -9,6 +9,50 @@ const cors = {
 };
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+
+// ---------- Sending email (Resend) ----------
+type Mail = { from: string; to: string[]; subject: string; html: string };
+/** Addresses that can never receive mail (test and reserved domains, e.g. test accounts @example.com) */
+const undeliverable = (e: string) => /@(?:[^@]+\.)?(?:example\.(?:com|org|net)|test|invalid|localhost|local)$/i.test(e.trim());
+/**
+ * Sends the messages in batches of 100. If the email service refuses a batch (often because of
+ * one bad address), the messages in it are sent one at a time so everyone else still gets theirs.
+ */
+async function sendAll(key: string, messages: Mail[]): Promise<{ sent: number; failedTo: Set<string>; lastError: string }> {
+  const failedTo = new Set<string>();
+  let sent = 0;
+  let lastError = '';
+  const post = (url: string, body: unknown) =>
+    fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  for (let i = 0; i < messages.length; i += 100) {
+    const batch = messages.slice(i, i + 100);
+    const res = await post('https://api.resend.com/emails/batch', batch);
+    if (res.ok) {
+      sent += batch.length;
+      continue;
+    }
+    const detail = await res.json().catch(() => ({}));
+    lastError = String(detail?.message || `Email service returned ${res.status}`);
+    console.error(`[mail] batch of ${batch.length} refused (${res.status}): ${lastError}`);
+    // Sending limit reached: the rest would fail too
+    if (res.status === 429) {
+      messages.slice(i).forEach((m) => failedTo.add(m.to[0]));
+      break;
+    }
+    for (const m of batch) {
+      const one = await post('https://api.resend.com/emails', m);
+      if (one.ok) sent++;
+      else {
+        failedTo.add(m.to[0]);
+        const d = await one.json().catch(() => ({}));
+        lastError = String(d?.message || `Email service returned ${one.status}`);
+        console.error(`[mail] one email to ${m.to[0].replace(/^[^@]*/, '***')} refused (${one.status}): ${lastError}`);
+      }
+      await new Promise((r) => setTimeout(r, 550)); // the email service allows about 2 requests a second
+    }
+  }
+  return { sent, failedTo, lastError };
+}
 const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
@@ -76,10 +120,10 @@ Deno.serve(async (req) => {
   for (let i = 0; i < ids.length; i += 500) {
     const { data: ps } = await admin.from('profiles').select('email, email_announcements').in('id', ids.slice(i, i + 500));
     // Skip people who turned off announcement emails in Settings
-    emails.push(...(ps || []).filter((p) => p.email_announcements !== false).map((p) => p.email).filter(Boolean));
+    emails.push(...(ps || []).filter((p) => p.email_announcements !== false).map((p) => p.email).filter((e) => e && !undeliverable(e)));
   }
   // The poster always gets a copy as confirmation
-  if (caller.user.email && !emails.includes(caller.user.email.toLowerCase())) emails.push(caller.user.email.toLowerCase());
+  if (caller.user.email && !undeliverable(caller.user.email) && !emails.includes(caller.user.email.toLowerCase())) emails.push(caller.user.email.toLowerCase());
 
   const resendKey = Deno.env.get('RESEND_API_KEY');
   if (!resendKey) return json({ error: 'Email sending is not set up yet' }, 500);
@@ -95,19 +139,7 @@ Deno.serve(async (req) => {
   <p style="font-size:12px;color:#9ca3af">You received this because you have an OMSU Alumni Track account. To stop these emails, turn them off in Settings → Notifications.</p>
 </div>`;
 
-  let sent = 0;
-  for (let i = 0; i < emails.length; i += 100) {
-    const batch = emails.slice(i, i + 100).map((to) => ({ from, to: [to], subject: `[OMSU] ${ann.title}`, html }));
-    const res = await fetch('https://api.resend.com/emails/batch', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(batch),
-    });
-    if (!res.ok) {
-      const detail = await res.json().catch(() => ({}));
-      return json({ error: detail?.message || `Email service returned ${res.status}`, sent }, 502);
-    }
-    sent += batch.length;
-  }
-  return json({ ok: true, sent });
+  const { sent, failedTo, lastError } = await sendAll(resendKey, emails.map((to) => ({ from, to: [to], subject: `[OMSU] ${ann.title}`, html })));
+  if (!sent && failedTo.size) return json({ error: lastError, sent: 0 }, 502);
+  return json({ ok: true, sent, failed: failedTo.size });
 });

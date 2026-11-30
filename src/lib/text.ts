@@ -64,3 +64,9 @@ export function feedbackTone(text: string | null | undefined): FeedbackTone {
 
 /** Picks the singular or plural text for a count: plural(1, 'graduate', 'graduates') -> 'graduate'. */
 export const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+
+/**
+ * A share as a percentage with up to 2 decimals, so small shares don't show as 0%:
+ * percent(7, 1912) -> "0.37", percent(1, 4) -> "25", percent(1, 3) -> "33.33". 0 when d is 0.
+ */
+export const percent = (n: number, d: number) => (d ? String(Number(((n / d) * 100).toFixed(2))) : '0');

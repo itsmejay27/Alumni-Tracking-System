@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { percent } from '@/lib/text';
 import { tr } from '@/lib/preferences';
 import { Download } from 'lucide-react';
 import type { AlumniRecord } from '@/lib/alumni';
@@ -14,7 +15,7 @@ export function SurveyResults({ records }: { records: AlumniRecord[] }) {
   const avg = (vals: number[]) => (vals.length ? vals.reduce((x, y) => x + y, 0) / vals.length : null);
   const score = (scale: readonly string[], v: unknown) => (typeof v === 'string' && scale.includes(v) ? scale.indexOf(v) + 1 : null);
   const fmt = (n: number | null) => (n == null ? '–' : n.toFixed(2));
-  const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : '–');
+  const pct = (n: number, d: number) => (d ? `${percent(n, d)}%` : '–');
 
   const satisfaction = avg(done.map((r) => score(SATISFACTION, a(r, 'satisfaction'))).filter((n): n is number => n != null));
   const months = avg(done.map((r) => Number(a(r, 'monthsToFirstJob'))).filter((n) => Number.isFinite(n)));

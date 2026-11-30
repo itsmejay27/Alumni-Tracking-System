@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { friendlyError } from '@/lib/errors';
+import { friendlyError, functionError } from '@/lib/errors';
 import { plural } from '@/lib/text';
 import { tr } from '@/lib/preferences';
 import { createPortal } from 'react-dom';
@@ -134,8 +134,9 @@ export function Announcements({ userRole, authorName }: AnnouncementsProps) {
       const { data: mail, error: mailError } = await supabase.functions.invoke('notify-announcement', {
         body: { announcementId: created.id },
       });
-      if (mailError) toast.warning(tr('Announcement posted, but the email could not be sent.'));
+      if (mailError) toast.warning(`${tr('Announcement posted, but the email could not be sent.')} ${await functionError(mailError)}`, { duration: 10000 });
       else toast.success(t(plural(mail?.sent ?? 0, 'Announcement posted and emailed to {n} person (including your copy).', 'Announcement posted and emailed to {n} people (including your copy).'), { n: mail?.sent ?? 0 }));
+      if (!mailError && mail?.failed) toast.warning(tr(plural(mail.failed, '{n} email could not be delivered.', '{n} emails could not be delivered.'), { n: mail.failed }));
     } else {
       toast.success(tr('Announcement posted.'));
     }

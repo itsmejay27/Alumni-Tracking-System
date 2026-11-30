@@ -310,3 +310,9 @@ export async function patchRecord(
   if (!saved?.length) return { ok: false, error: "You can't change this record." };
   return { ok: true };
 }
+
+/** "LAST, GIVEN MIDDLE": surname first, as on the school's graduate lists (and as lists are sorted). */
+export const surnameFirst = (r: { lastName?: string; givenName?: string; middleName?: string }) => {
+  const rest = [r.givenName, r.middleName].filter((x) => x && x.trim()).join(' ');
+  return [r.lastName?.trim(), rest].filter(Boolean).join(', ');
+};

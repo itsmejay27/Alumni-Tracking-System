@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { functionError } from '@/lib/errors';
-import { plural } from '@/lib/text';
+import { percent, plural } from '@/lib/text';
 import { tr } from '@/lib/preferences';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 import { Send, Table2, LineChart as LineIcon, CheckCircle2, UserCheck, UserX, Clock } from 'lucide-react';
@@ -9,7 +9,7 @@ import { toast } from 'sonner';
 import { confirmDialog } from './ConfirmDialog';
 import { supabase } from '@/lib/supabase';
 import { mdy } from '@/lib/dates';
-import { AlumniRecord, Course, courseScopeForRole, currentJob, isEmployed, isTracked, useAlumniRecords } from '@/lib/alumni';
+import { AlumniRecord, Course, courseScopeForRole, currentJob, isEmployed, isTracked, useAlumniRecords, surnameFirst } from '@/lib/alumni';
 import { PROGRAMS, INDUSTRIES } from '@/lib/programs';
 import { LoadingState, ErrorState } from './DataState';
 import { SurveyResults } from './SurveyResults';
@@ -56,13 +56,17 @@ export function Analytics({ userRole }: AnalyticsProps) {
   const notTracked = total - tracked;
   const employed = filtered.filter(isEmployed).length;
   const unemployed = tracked - employed;
-  const rate = tracked ? Math.round((employed / tracked) * 100) : 0;
+  const rate = percent(employed, tracked);
   const jobs = filtered.map(currentJob).filter(Boolean) as NonNullable<ReturnType<typeof currentJob>>[];
   const gov = jobs.filter((j) => isGovernment(j.employerType)).length;
   // Response = the graduate signed in and saved their own record
   const responded = filtered.filter((r) => !!r.respondedAt).length;
-  const responseRate = total ? Math.round((responded / total) * 100) : 0;
+  const responseRate = percent(responded, total);
   const priv = jobs.filter((j) => isPrivate(j.employerType)).length;
+  const ngo = jobs.filter((j) => j.employerType === 'NGO/INGO').length;
+  const unspecified = jobs.filter((j) => !j.employerType || j.employerType === 'Not specified').length;
+  // Shares of the jobs whose type of employer is known
+  const specified = jobs.length - unspecified;
 
   // Line chart: one line per program, x = year graduated
   const chartData = useMemo(() => {
@@ -80,7 +84,7 @@ export function Analytics({ userRole }: AnalyticsProps) {
           continue;
         }
         const e = rs.filter(isEmployed).length;
-        row[p.code] = metric === 'rate' ? Math.round((e / rs.length) * 100) : metric === 'employed' ? e : rs.length - e;
+        row[p.code] = metric === 'rate' ? Number(percent(e, rs.length)) : metric === 'employed' ? e : rs.length - e;
       }
       return row;
     });
@@ -145,7 +149,25 @@ export function Analytics({ userRole }: AnalyticsProps) {
         <Stat label={tr("Employed")} value={employed} note={tr("{n}% of those who responded", { n: rate })} />
         <Stat label={tr("Unemployed")} value={unemployed} />
         <Stat label={tr("Not tracked")} value={notTracked} note={tr("no employment status yet")} />
-        <Stat label={tr("Government / Private")} value={`${gov} / ${priv}`} note={tr('{n} not specified yet', { n: jobs.filter((j) => !j.employerType || j.employerType === 'Not specified').length })} />
+        <div className="bg-card rounded-2xl p-5 shadow-sm">
+          <p className="text-xs text-muted-foreground">{tr('Type of employer')}</p>
+          <dl className="mt-1.5 space-y-1.5">
+            {[
+              ['Government', gov],
+              ['Private', priv],
+              ...(ngo ? [['NGO/INGO', ngo] as const] : []),
+            ].map(([label, n]) => (
+              <div key={label} className="flex items-center gap-2.5">
+                <dd className="text-xl font-bold tabular-nums leading-none min-w-[1.5rem]">{n}</dd>
+                <div className="min-w-0 leading-tight">
+                  <dt className="text-xs">{tr(label as string)}</dt>
+                  <dd className="text-[11px] text-muted-foreground tabular-nums">{percent(n as number, specified)}%</dd>
+                </div>
+              </div>
+            ))}
+          </dl>
+          {unspecified > 0 && <p className="text-xs text-muted-foreground mt-1.5">{tr('{n} not specified yet', { n: unspecified })}</p>}
+        </div>
         <Stat label={tr("Response rate")} value={`${responseRate}%`} note={tr('{a} of {b} updated their own record', { a: responded, b: total })} />
       </div>
 
@@ -401,7 +423,7 @@ function ResponsesPanel({ records: all }: { records: AlumniRecord[] }) {
     .sort((a, b) => Number(!!b.accountLinked) - Number(!!a.accountLinked) || a.lastName.localeCompare(b.lastName));
   const signedUpOnly = waiting.filter((r) => r.accountLinked).length;
   const noAccount = waiting.length - signedUpOnly;
-  const pct = records.length ? Math.round((done.length / records.length) * 100) : 0;
+  const pct = percent(done.length, records.length);
   const list = view === 'responded' ? done : waiting;
   const paged = usePaged(list, 8);
   const when = (iso?: string) =>
@@ -552,7 +574,7 @@ function ResponsesPanel({ records: all }: { records: AlumniRecord[] }) {
             <tbody>
               {paged.pageItems.map((r) => (
                 <tr key={r.id} className="border-t border-border/60">
-                  <td className="py-2.5 pr-3 font-medium">{`${r.givenName} ${r.lastName}`.trim() || '—'}</td>
+                  <td className="py-2.5 pr-3 font-medium">{surnameFirst(r) || '—'}</td>
                   <td className="py-2.5 px-2">{r.course}</td>
                   <td className="py-2.5 px-2 tabular-nums">{r.yearGraduated || '—'}</td>
                   <td className="py-2.5 px-2">{tr(r.status)}</td>
@@ -618,7 +640,18 @@ function ReminderPanel({ scope, records }: { scope: Course | null; records: Alum
     a.click();
     URL.revokeObjectURL(url);
   };
-  const [minYears, setMinYears] = useState('1');
+  // Alumni whose record was not updated after this date and time get the reminder (empty = everyone)
+  const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  const [updatedBefore, setUpdatedBefore] = useState(() => {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() - 1);
+    d.setHours(0, 0, 0, 0);
+    return toLocalInput(d);
+  });
+  const nowInput = toLocalInput(new Date());
+  const cutoffLabel = updatedBefore
+    ? new Date(updatedBefore).toLocaleString('en-US', { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+    : '';
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
   const [last, setLast] = useState<{ created_at: string; recipients: number } | null>(null);
@@ -636,9 +669,9 @@ function ReminderPanel({ scope, records }: { scope: Course | null; records: Alum
 
   const send = async () => {
     const reminderText =
-      minYears === '0'
+      !updatedBefore
         ? tr('{program} alumni with an account get a reminder to update.', { program: course })
-        : tr(plural(Number(minYears), "{program} alumni who haven't updated in {n}+ year get a reminder.", "{program} alumni who haven't updated in {n}+ years get a reminder."), { program: course, n: minYears });
+        : tr("{program} alumni who haven't updated since {date} get a reminder.", { program: course, date: cutoffLabel });
     const inviteText = tr(plural(withEmail, '{n} {program} graduate without an account gets an invitation to sign up (at most once every 30 days).', '{n} {program} graduates without an account get an invitation to sign up (each at most once every 30 days).'), { n: withEmail, program: course });
     const ok = await confirmDialog({
       title: tr('Send these emails?'),
@@ -648,7 +681,8 @@ function ReminderPanel({ scope, records }: { scope: Course | null; records: Alum
     if (!ok) return;
     setSending(true);
     const { data, error } = await supabase.functions.invoke('send-reminders', {
-      body: { course, minYears: Number(minYears), message, audience },
+      // An empty date means everyone in the program
+      body: updatedBefore ? { course, updatedBefore: new Date(updatedBefore).toISOString(), message, audience } : { course, minYears: 0, message, audience },
     });
     setSending(false);
     if (error) {
@@ -658,6 +692,7 @@ function ReminderPanel({ scope, records }: { scope: Course | null; records: Alum
     if (!data.sent) toast.info(data.skippedRecent ? tr(plural(data.skippedRecent, 'Nobody to email right now. {n} was already invited in the last 30 days.', 'Nobody to email right now. {n} were already invited in the last 30 days.'), { n: data.skippedRecent }) : tr('Nobody needs a reminder right now'));
     else if (data.invited) toast.success(tr('Emails sent: {a} and {b}.', { a: tr(plural(data.reminded ?? 0, '{n} reminder', '{n} reminders'), { n: data.reminded ?? 0 }), b: tr(plural(data.invited, '{n} invitation', '{n} invitations'), { n: data.invited }) }));
     else toast.success(tr(plural(data.sent, 'Reminder sent to {n} alumnus', 'Reminder sent to {n} alumni'), { n: data.sent }));
+    if (data.failed) toast.warning(tr(plural(data.failed, '{n} email could not be delivered.', '{n} emails could not be delivered.'), { n: data.failed }));
     setMessage('');
   };
 
@@ -667,7 +702,7 @@ function ReminderPanel({ scope, records }: { scope: Course | null; records: Alum
       <p className="text-xs text-muted-foreground mt-0.5 mb-4">
         {tr('Sends a reminder to alumni with an account, and an invitation to sign up to graduates without one.')} {last && tr(plural(last.recipients, 'Last sent {date} to {n} alumnus.', 'Last sent {date} to {n} alumni.'), { date: mdy(last.created_at), n: last.recipients })}
       </p>
-      <div className="grid gap-3 md:grid-cols-[auto_auto_auto_1fr_auto] md:items-center">
+      <div className="flex flex-wrap items-center gap-3">
         {!scope && (
           <select value={course} onChange={(e) => setCourse(e.target.value)} className="filter-select">
             {PROGRAMS.map((p) => (
@@ -675,27 +710,38 @@ function ReminderPanel({ scope, records }: { scope: Course | null; records: Alum
             ))}
           </select>
         )}
-        <select value={audience} onChange={(e) => setAudience(e.target.value as typeof audience)} className="filter-select" aria-label={tr('Who gets the email')}>
+        <select value={audience} onChange={(e) => setAudience(e.target.value as typeof audience)} className="filter-select w-full sm:w-auto max-w-full" aria-label={tr('Who gets the email')}>
           <option value="accounts">{tr('Alumni with an account (reminder)')}</option>
           <option value="invite">{tr('Graduates without an account (invitation)')}</option>
           <option value="both">{tr('Both')}</option>
         </select>
-        <select value={minYears} disabled={audience === 'invite'} onChange={(e) => setMinYears(e.target.value)} className="filter-select disabled:opacity-50">
-          <option value="1">{tr("Follow up update: 1+ year")}</option>
-          <option value="2">{tr("Follow up update: 2+ years")}</option>
-          <option value="3">{tr("Follow up update: 3+ years")}</option>
-          <option value="0">{tr("Everyone in the program")}</option>
-        </select>
+        <label className={`flex flex-wrap items-center gap-2 text-sm w-full sm:w-auto ${audience === 'invite' ? 'opacity-50' : ''}`}>
+          <span className="text-muted-foreground whitespace-nowrap basis-full sm:basis-auto">{tr('Not updated since')}</span>
+          <input
+            type="datetime-local"
+            value={updatedBefore}
+            max={nowInput}
+            disabled={audience === 'invite'}
+            onChange={(e) => setUpdatedBefore(e.target.value)}
+            className="flex-1 min-w-0 sm:flex-none px-3 py-2 rounded-lg bg-input-background border border-border text-sm"
+            aria-label={tr('Remind alumni who have not updated since this date and time')}
+          />
+          {updatedBefore && audience !== 'invite' && (
+            <button type="button" onClick={() => setUpdatedBefore('')} className="text-xs text-primary hover:underline whitespace-nowrap">
+              {tr('Everyone')}
+            </button>
+          )}
+        </label>
         <input
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           placeholder={tr("Optional note to include")}
-          className="px-3 py-2 rounded-lg bg-input-background border border-border text-sm"
+          className="flex-1 min-w-[12rem] px-3 py-2 rounded-lg bg-input-background border border-border text-sm"
         />
         <button
           onClick={send}
           disabled={sending}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold bg-primary text-primary-foreground disabled:opacity-60"
+          className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold bg-primary text-primary-foreground disabled:opacity-60 whitespace-nowrap"
         >
           <Send size={15} /> {sending ? tr('Sending...') : tr('Send reminder')}
         </button>
@@ -817,7 +863,7 @@ function Breakdown({ records, subtitle }: { records: AlumniRecord[]; subtitle: s
                             <Cell key={d.name} fill={d.color} />
                           ))}
                         </Pie>
-                        <Tooltip formatter={(v: number, n: string) => [`${v} (${Math.round((v / total) * 100)}%)`, n]} />
+                        <Tooltip formatter={(v: number, n: string) => [`${v} (${percent(v, total)}%)`, n]} />
                       </PieChart>
                     </ResponsiveContainer>
                   </div>
@@ -832,7 +878,7 @@ function Breakdown({ records, subtitle }: { records: AlumniRecord[]; subtitle: s
                           <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: d.color }} />
                           <span className="flex-1 min-w-0 truncate">{tr(d.name)}</span>
                           <span className="tabular-nums font-semibold">{d.value}</span>
-                          <span className="tabular-nums text-muted-foreground w-10 text-right">{Math.round((d.value / total) * 100)}%</span>
+                          <span className="tabular-nums text-muted-foreground w-14 text-right">{percent(d.value, total)}%</span>
                         </button>
                       </li>
                     ))}
