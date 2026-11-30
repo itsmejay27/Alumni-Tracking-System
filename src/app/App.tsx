@@ -19,6 +19,8 @@ const CollegeOfficialsDirectory = lazy(() => import('./components/CollegeOfficia
 const Announcements = lazy(() => import('./components/Announcements').then((m) => ({ default: m.Announcements })));
 const ContactView = lazy(() => import('./components/Contact').then((m) => ({ default: m.Contact })));
 const SettingsView = lazy(() => import('./components/Settings').then((m) => ({ default: m.Settings })));
+const SurveysAdmin = lazy(() => import('./components/surveys/SurveysAdmin').then((m) => ({ default: m.SurveysAdmin })));
+const MySurveys = lazy(() => import('./components/surveys/MySurveys').then((m) => ({ default: m.MySurveys })));
 import { toast } from 'sonner';
 import { AppToaster } from './components/AppToaster';
 import { ConfirmHost } from './components/ConfirmDialog';
@@ -45,6 +47,7 @@ import {
   UserCog,
   Contact2,
   ScrollText,
+  ClipboardList,
 } from 'lucide-react';
 import logo from '@/assets/logo.png';
 
@@ -118,6 +121,8 @@ function AppInner() {
   const [authScreen, setAuthScreen] = useState<AuthMode | null>(null);
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
   const [activeTab, setActiveTab] = useState<string>('home');
+  // The survey open on the alumni Surveys page (null = the list)
+  const [openSurvey, setOpenSurvey] = useState<string | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   // Two-step verification: true while a signed-in user still has to enter their authenticator code
@@ -273,6 +278,7 @@ function AppInner() {
       return false;
     }
     setActiveTab(id);
+    setOpenSurvey(null);
     return true;
   };
 
@@ -351,6 +357,7 @@ function AppInner() {
   const adminMenuItems = [
     { id: 'dashboard', label: t('Analytics'), icon: <BarChart3 size={18} /> },
     { id: 'records', label: t('Alumni Records'), icon: <Users size={18} /> },
+    { id: 'surveys', label: t('Surveys'), icon: <ClipboardList size={18} /> },
     { id: 'announcements', label: t('Announcements'), icon: <Megaphone size={18} /> },
     { id: 'jobs', label: t('Job Board'), icon: <Briefcase size={18} /> },
     { id: 'officials', label: t('Officials'), icon: <Contact2 size={18} /> },
@@ -362,6 +369,7 @@ function AppInner() {
   const alumniMenuItems = [
     { id: 'home', label: t('Home'), icon: <HomeIcon size={18} /> },
     { id: 'profile', label: t('My Alumni Profile'), icon: <UserCircle size={18} /> },
+    { id: 'surveys', label: t('Surveys'), icon: <ClipboardList size={18} /> },
     { id: 'officials', label: t('Officials'), icon: <Users size={18} /> },
     { id: 'announcements', label: t('Announcements'), icon: <Megaphone size={18} /> },
     { id: 'jobs', label: t('Job Board'), icon: <Briefcase size={18} /> },
@@ -587,6 +595,7 @@ function AppInner() {
             <>
               {activeTab === 'dashboard' && <Analytics userRole={userRole} />}
               {activeTab === 'records' && <AlumniRecords userRole={userRole} />}
+              {activeTab === 'surveys' && <SurveysAdmin userRole={userRole} />}
               {activeTab === 'announcements' && <Announcements userRole={userRole} authorName={`${currentUser.givenName} ${currentUser.lastName}`.trim() || currentUser.email} />}
               {activeTab === 'jobs' && <JobBoard userRole={userRole} userId={currentUser.id} posterName={isAdmin ? `${`${currentUser.givenName} ${currentUser.lastName}`.trim() || currentUser.email} · ${roleLabel(userRole)}` : `${currentUser.givenName} ${currentUser.lastName}`.trim() || currentUser.email} />}
               {activeTab === 'officials' && <CollegeOfficialsDirectory />}
@@ -598,11 +607,21 @@ function AppInner() {
             <>
               {activeTab === 'home' && <HomeView onStartSurvey={() => setActiveTab('profile')} userId={currentUser.id} firstName={currentUser.givenName} />}
               {activeTab === 'profile' && (
-                <AlumniProfile currentUser={currentUser} onUpdateProfile={handleUpdateProfile} gate={profileGate} onSaved={() => refreshGate(currentUser.id)} />
+                <AlumniProfile
+                  currentUser={currentUser}
+                  onUpdateProfile={handleUpdateProfile}
+                  gate={profileGate}
+                  onSaved={() => refreshGate(currentUser.id)}
+                  onOpenSurvey={(id) => {
+                    setOpenSurvey(id);
+                    setActiveTab('surveys');
+                  }}
+                />
               )}
               {activeTab === 'officials' && <CollegeOfficialsDirectory />}
               {activeTab === 'announcements' && <Announcements userRole={userRole} authorName={`${currentUser.givenName} ${currentUser.lastName}`.trim() || currentUser.email} />}
               {activeTab === 'jobs' && <JobBoard userRole={userRole} userId={currentUser.id} posterName={isAdmin ? `${`${currentUser.givenName} ${currentUser.lastName}`.trim() || currentUser.email} · ${roleLabel(userRole)}` : `${currentUser.givenName} ${currentUser.lastName}`.trim() || currentUser.email} />}
+              {activeTab === 'surveys' && <MySurveys openSurveyId={openSurvey} onOpenChange={setOpenSurvey} />}
               {activeTab === 'contact' && <ContactView />}
               {activeTab === 'settings' && <SettingsView currentUser={currentUser} onUpdateProfile={handleUpdateProfile} onOpenProfile={() => setActiveTab('profile')} />}
             </>
