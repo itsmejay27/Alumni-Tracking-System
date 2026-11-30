@@ -12,6 +12,7 @@ import { Survey, SurveyDefinition, TEMPLATES, cloneDefinition, fetchResponseCoun
 import { SurveyEditor } from './SurveyEditor';
 import { Pagination, usePaged } from '../Pagination';
 import { SurveyResultsView } from './SurveyResultsView';
+import { useLiveReload } from '@/lib/live';
 
 const STATUS_STYLE: Record<Survey['status'], string> = {
   draft: 'bg-muted text-muted-foreground',
@@ -54,6 +55,7 @@ export function SurveysAdmin({ userRole }: { userRole: string }) {
   useEffect(() => {
     load();
   }, [load]);
+  useLiveReload(['surveys', 'survey_responses'], load);
 
   const canManage = (s: Survey) => isAffairs || (!!scope && s.programs.length === 1 && s.programs[0] === scope);
 

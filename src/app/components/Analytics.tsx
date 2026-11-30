@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { functionError } from '@/lib/errors';
 import { percent, plural } from '@/lib/text';
 import { tr } from '@/lib/preferences';
@@ -12,6 +12,7 @@ import { mdy } from '@/lib/dates';
 import { AlumniRecord, Course, courseScopeForRole, currentJob, isEmployed, isTracked, useAlumniRecords, surnameFirst } from '@/lib/alumni';
 import { PROGRAMS, INDUSTRIES } from '@/lib/programs';
 import { LoadingState, ErrorState } from './DataState';
+import { useLiveReload } from '@/lib/live';
 
 interface AnalyticsProps {
   userRole: string;
@@ -54,18 +55,21 @@ export function Analytics({ userRole }: AnalyticsProps) {
   // Chart view: by the year each status was reported (default), or by graduation year (current status)
   const [view, setView] = useState<'updates' | 'graduation'>('updates');
   const [reports, setReports] = useState<StatusReport[]>([]);
-  useEffect(() => {
-    (async () => {
-      const all: StatusReport[] = [];
-      for (let from = 0; ; from += 1000) {
-        const { data, error: err } = await supabase.from('status_reports').select('record_id, course, year, status').range(from, from + 999);
-        if (err) break;
-        all.push(...((data || []) as StatusReport[]));
-        if (!data || data.length < 1000) break;
-      }
-      setReports(all);
-    })();
+  const loadReports = useCallback(async () => {
+    const all: StatusReport[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error: err } = await supabase.from('status_reports').select('record_id, course, year, status').range(from, from + 999);
+      if (err) return;
+      all.push(...((data || []) as StatusReport[]));
+      if (!data || data.length < 1000) break;
+    }
+    setReports(all);
   }, []);
+  useEffect(() => {
+    loadReports();
+  }, [loadReports]);
+  // A saved record also updates its yearly status
+  useLiveReload(['alumni_records'], loadReports);
 
   const visiblePrograms = PROGRAMS.filter((p) => (scope ? p.code === scope : program === 'all' || p.code === program));
   const inProgram = records.filter((r) => visiblePrograms.some((p) => p.code === r.course));

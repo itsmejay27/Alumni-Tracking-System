@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from './supabase';
+import { useLiveReload } from './live';
 
 export type Course = 'BSIT' | 'BEED' | 'BSBA-FM' | 'BSBA-OM' | 'BSOA';
 
@@ -179,8 +180,8 @@ export function useAlumniRecords(options: { includeRemoved?: boolean } = {}) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const reload = useCallback(async () => {
-    setLoading(true);
+  const reload = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     // The database sends at most 1000 rows per request, so load the records page by page
     const PAGE = 1000;
     const all: AlumniRow[] = [];
@@ -211,6 +212,7 @@ export function useAlumniRecords(options: { includeRemoved?: boolean } = {}) {
   useEffect(() => {
     reload();
   }, [reload]);
+  useLiveReload(['alumni_records'], () => reload(true));
 
   return { records, loading, error, reload };
 }

@@ -16,6 +16,7 @@ import { supabase } from '@/lib/supabase';
 import { LoadingState, ErrorState } from './DataState';
 import { PROGRAMS } from '@/lib/programs';
 import { courseScopeForRole, fetchMyRecord } from '@/lib/alumni';
+import { useLiveReload } from '@/lib/live';
 
 interface JobPosting {
   id: string;
@@ -108,6 +109,7 @@ export function JobBoard({ userRole, userId, posterName }: JobBoardProps) {
   useEffect(() => {
     load();
   }, [load]);
+  useLiveReload(['jobs'], load);
 
   const handleDelete = async (id: string) => {
     if (!(await confirmDialog({ title: t('Remove this job posting?'), message: t('It will be removed for everyone.'), confirmLabel: t('Remove'), danger: true }))) return;

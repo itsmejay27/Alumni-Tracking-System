@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useLiveReload } from './live';
 import { supabase } from './supabase';
 
 export interface ContactInfo {
@@ -24,6 +25,8 @@ export const DEFAULT_CONTACT: ContactInfo = {
 /** Contact details edited by Alumni Affairs; falls back to defaults while loading. */
 export function useContactInfo() {
   const [info, setInfo] = useState<ContactInfo>(DEFAULT_CONTACT);
+  const [version, setVersion] = useState(0);
+  useLiveReload(['site_settings'], () => setVersion((v) => v + 1));
   useEffect(() => {
     supabase
       .from('site_settings')
@@ -33,7 +36,7 @@ export function useContactInfo() {
       .then(({ data }) => {
         if (data?.value) setInfo({ ...DEFAULT_CONTACT, ...(data.value as Partial<ContactInfo>) });
       });
-  }, []);
+  }, [version]);
   return info;
 }
 
@@ -105,6 +108,8 @@ export const DEFAULT_ABOUT: AboutInfo = {
 /** Vision, Mission and Core Values shown on the landing page. */
 export function useAboutInfo() {
   const [info, setInfo] = useState<AboutInfo>(DEFAULT_ABOUT);
+  const [version, setVersion] = useState(0);
+  useLiveReload(['site_settings'], () => setVersion((v) => v + 1));
   useEffect(() => {
     supabase
       .from('site_settings')
@@ -114,7 +119,7 @@ export function useAboutInfo() {
       .then(({ data }) => {
         if (data?.value) setInfo({ ...DEFAULT_ABOUT, ...(data.value as Partial<AboutInfo>) });
       });
-  }, []);
+  }, [version]);
   return info;
 }
 
