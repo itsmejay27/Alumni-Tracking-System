@@ -1371,4 +1371,13 @@ export const FIL: Record<string, string> = {
   "{n} email could not be delivered.": "Hindi po naipadala ang {n} email.",
   "{n} emails could not be delivered.": "Hindi po naipadala ang {n} email.",
   "Choose a date and time that is not in the future": "Pumili po ng petsa at oras na hindi lalampas sa ngayon.",
+  "{n} proof file could not be downloaded.": "Hindi po ma-download ang {n} proof file.",
+  "{n} proof files could not be downloaded.": "Hindi po ma-download ang {n} proof file.",
+  "Update {n} name spelled differently in the file": "I-update ang {n} pangalang iba ang baybay sa file",
+  "Update {n} names spelled differently in the file": "I-update ang {n} pangalang iba ang baybay sa file",
+  "Collecting {n} proof of employment files...": "Kinukuha ang {n} proof of employment file...",
+  "Downloaded the list with {n} proof of employment files.": "Na-download na po ang listahan kasama ang {n} proof of employment file.",
+  "Export": "I-export",
+  "The graduate is recognized by a name that differs by 1 or 2 letters, in the same program and year, so no duplicate record is made.": "Nakikilala ang nagtapos kahit 1 o 2 letra ang pagkakaiba ng pangalan, sa parehong programa at taon, kaya walang dobleng record na nagagawa.",
+  "could not be downloaded": "hindi ma-download",
 };
