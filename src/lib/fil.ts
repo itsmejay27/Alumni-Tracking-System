@@ -1384,4 +1384,6 @@ export const FIL: Record<string, string> = {
   "The bot check key is not valid (error {code}). Please tell the Alumni Affairs Office.": "Hindi tama ang key ng bot check (error {code}). Pakisabihan po ang Alumni Affairs Office.",
   "The bot check could not finish (error {code}). Reload the page, or try another browser or turn off ad blockers.": "Hindi natapos ang bot check (error {code}). I-reload po ang page, o subukan ang ibang browser o i-off ang ad blocker.",
   "The bot check could not load. Check your internet connection, turn off ad blockers for this site, then reload the page.": "Hindi ma-load ang bot check. Pakitingnan po ang internet connection, i-off ang ad blocker para sa site na ito, saka i-reload ang page.",
+  "The bot check could not finish (error {code}). Press Try again, or try another browser or turn off ad blockers.": "Hindi natapos ang bot check (error {code}). Pindutin ang Try again, o subukan ang ibang browser o i-off ang ad blocker.",
+  "Try again": "Subukan ulit",
 };
