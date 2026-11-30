@@ -1380,4 +1380,8 @@ export const FIL: Record<string, string> = {
   "Export": "I-export",
   "The graduate is recognized by a name that differs by 1 or 2 letters, in the same program and year, so no duplicate record is made.": "Nakikilala ang nagtapos kahit 1 o 2 letra ang pagkakaiba ng pangalan, sa parehong programa at taon, kaya walang dobleng record na nagagawa.",
   "could not be downloaded": "hindi ma-download",
+  "The bot check is not set up for this website address (error {code}). Please tell the Alumni Affairs Office.": "Hindi pa naka-set up ang bot check para sa address ng website na ito (error {code}). Pakisabihan po ang Alumni Affairs Office.",
+  "The bot check key is not valid (error {code}). Please tell the Alumni Affairs Office.": "Hindi tama ang key ng bot check (error {code}). Pakisabihan po ang Alumni Affairs Office.",
+  "The bot check could not finish (error {code}). Reload the page, or try another browser or turn off ad blockers.": "Hindi natapos ang bot check (error {code}). I-reload po ang page, o subukan ang ibang browser o i-off ang ad blocker.",
+  "The bot check could not load. Check your internet connection, turn off ad blockers for this site, then reload the page.": "Hindi ma-load ang bot check. Pakitingnan po ang internet connection, i-off ang ad blocker para sa site na ito, saka i-reload ang page.",
 };
