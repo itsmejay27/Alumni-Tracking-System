@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { AlumniRecord, Course, patchRecord } from '@/lib/alumni';
 import { PROGRAMS } from '@/lib/programs';
-import { Cell, ParsedRow, parseTracerTable, yearFromFileName } from '@/lib/importParser';
+import { Cell, ParsedRow, editDistance, parseTracerTable, yearFromFileName } from '@/lib/importParser';
 
 /** Minimal CSV parser that handles quoted fields, commas and new lines inside quotes. */
 function parseCsv(text: string): string[][] {
@@ -111,6 +111,8 @@ interface RecordUpdate {
   changes: FieldChange[];
   /** Employment from the file, added only when the system has none */
   employment: ParsedRow | null;
+  /** The name in the file is spelled differently (e.g. REYNA → BEYNA): updated when chosen */
+  nameFix: FieldChange[];
 }
 
 /** The job from a file row, or null when the graduate isn't working. */
@@ -247,6 +249,37 @@ export function CsvImport({
   const existingIdByKey = new Map<string, string>();
   for (const r of existing) for (const k of nameKeys(r)) if (!existingIdByKey.has(k)) existingIdByKey.set(k, r.id);
   const existingIdByEmail = new Map(existing.filter((r) => r.email).map((r) => [(r.email || '').toLowerCase(), r.id] as const));
+  // Graduates by program and year, to recognize a name spelled a little differently in the file
+  const byClass = new Map<string, AlumniRecord[]>();
+  for (const r of existing) {
+    const k = `${r.course}|${r.yearGraduated}`;
+    byClass.set(k, [...(byClass.get(k) || []), r]);
+  }
+  /**
+   * The one graduate of the same program and year whose name differs by at most 2 letters, when
+   * birthday and sex (where both are known) agree. No match when two graduates are that close.
+   */
+  const closeMatch = (r: ParsedRow & { course: Course; yearGraduated: number }) => {
+    // Short names (6 letters or fewer) may differ by 1 letter, longer ones by 2; at most 2 in all
+    const near = (a: string, b: string) => {
+      const d = editDistance(a, b);
+      return { ok: d <= (Math.min(a.length, b.length) <= 6 ? 1 : 2), d };
+    };
+    const fileGivens = [nk(r.givenName), nk(r.givenName + r.middleName)];
+    const hits = (byClass.get(`${r.course}|${r.yearGraduated}`) || []).filter((e) => {
+      if (r.dateOfBirth && e.dateOfBirth && r.dateOfBirth !== e.dateOfBirth) return false;
+      if (r.sex && e.sex && r.sex !== e.sex) return false;
+      const last = near(nk(e.lastName), nk(r.lastName));
+      if (!last.ok) return false;
+      return [nk(e.givenName), nk(e.givenName + (e.middleName || ''))].some((g) =>
+        fileGivens.some((f) => {
+          const given = near(g, f);
+          return given.ok && last.d + given.d <= 2;
+        })
+      );
+    });
+    return hits.length === 1 ? hits[0].id : undefined;
+  };
   const seenKeys = new Set<string>();
   const seenEmails = new Set<string>();
   const seenIds = new Set<string>();
@@ -261,7 +294,8 @@ export function CsvImport({
     let repeated = 0;
     for (const r of finalRows) {
       const keys = nameKeys(r);
-      const id = keys.map((k) => existingIdByKey.get(k)).find(Boolean) || (r.email ? existingIdByEmail.get(r.email) : undefined);
+      const id =
+        keys.map((k) => existingIdByKey.get(k)).find(Boolean) || (r.email ? existingIdByEmail.get(r.email) : undefined) || closeMatch(r);
       if (id) {
         if (seenIds.has(id)) repeated++;
         else {
@@ -316,14 +350,25 @@ export function CsvImport({
         if (!to || same(from, to)) continue;
         (from ? changes : fills).push({ field, label, from, to });
       }
+      // Names: a spelling corrected in the file (matched by a close name or the same email)
+      const nameFix: FieldChange[] = [];
+      for (const [field, label] of [['lastName', 'Last name'], ['givenName', 'First name']] as const) {
+        const to = String(row[field] || '').trim().toUpperCase();
+        const from = String(d[field] || '').trim();
+        if (to && nk(to) !== nk(from) && nk(to) !== nk(`${d.givenName || ''}${d.middleName || ''}`)) nameFix.push({ field, label, from, to });
+      }
       const hasJob = (Array.isArray(d.employmentHistory) && d.employmentHistory.length > 0) || ['Employed', 'Self-Employed', 'Unemployed'].includes(d.status);
       const employment = !hasJob && row.status !== 'Not Tracked' ? row : null;
-      if (!fills.length && !changes.length && !employment) return [];
-      const name = `${d.givenName || row.givenName} ${d.lastName || row.lastName}`.trim();
-      return [{ id, name, ownRecord: !!raw.user_id, fills, changes, employment }];
+      if (!fills.length && !changes.length && !employment && !nameFix.length) return [];
+      const name = `${d.lastName || row.lastName}, ${d.givenName || row.givenName}`.trim();
+      return [{ id, name, ownRecord: !!raw.user_id, fills, changes, employment, nameFix }];
     })
   );
-  const updatesToApply = updates.filter((u) => u.fills.length || u.employment || (replaceChanged && !u.ownRecord && u.changes.length));
+  const [fixNames, setFixNames] = useState(true);
+  const updatesToApply = updates.filter(
+    (u) => u.fills.length || u.employment || (replaceChanged && !u.ownRecord && u.changes.length) || (fixNames && u.nameFix.length)
+  );
+  const nameFixes = updates.filter((u) => u.nameFix.length);
   const withChanges = updates.filter((u) => u.changes.length);
   const upToDate = matchedIds.filter((id) => rawById[id]).length - updates.length;
   const toImport = perFile.flatMap((p) => p.ready.map((r) => ({ ...r, fileName: p.file.name })));
@@ -394,7 +439,7 @@ export function CsvImport({
     for (let i = 0; i < todo.length; i += 5) {
       await Promise.all(
         todo.slice(i, i + 5).map(async (u) => {
-          const items = [...u.fills, ...(replaceChanged && !u.ownRecord ? u.changes : [])];
+          const items = [...u.fills, ...(replaceChanged && !u.ownRecord ? u.changes : []), ...(fixNames ? u.nameFix : [])];
           const patch: Record<string, unknown> = {};
           for (const c of items) patch[c.field] = c.to;
           // A real birthday replaces the unreadable one kept from an earlier list
@@ -577,6 +622,17 @@ export function CsvImport({
                   )}
                   {upToDate > 0 && <li>{tr(plural(upToDate, '{n} is already up to date.', '{n} are already up to date.'), { n: upToDate })}</li>}
                 </ul>
+                {nameFixes.length > 0 && (
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input type="checkbox" className="mt-1" checked={fixNames} onChange={(e) => setFixNames(e.target.checked)} />
+                    <span>
+                      {tr(plural(nameFixes.length, 'Update {n} name spelled differently in the file', 'Update {n} names spelled differently in the file'), { n: nameFixes.length })}
+                      <span className="block text-xs text-muted-foreground">
+                        {tr('The graduate is recognized by a name that differs by 1 or 2 letters, in the same program and year, so no duplicate record is made.')}
+                      </span>
+                    </span>
+                  </label>
+                )}
                 {withChanges.length > 0 && (
                   <label className="flex items-start gap-2 cursor-pointer">
                     <input type="checkbox" className="mt-1" checked={replaceChanged} onChange={(e) => setReplaceChanged(e.target.checked)} />
@@ -599,6 +655,12 @@ export function CsvImport({
                             {u.ownRecord && <span className="ml-2 text-xs font-normal text-muted-foreground">({tr('updated by the graduate')})</span>}
                           </p>
                           <ul className="text-xs text-muted-foreground pl-3">
+                            {u.nameFix.map((c) => (
+                              <li key={c.field} className={fixNames ? '' : 'opacity-60'}>
+                                {tr(c.label)}: {c.from} → <span className={fixNames ? 'text-amber-700 font-semibold' : ''}>{c.to}</span>
+                                {!fixNames && <span> ({tr('kept as is')})</span>}
+                              </li>
+                            ))}
                             {u.fills.map((c) => (
                               <li key={c.field}>
                                 {tr(c.label)}: <span className="text-emerald-700">{c.to}</span> <span>({tr('was empty')})</span>

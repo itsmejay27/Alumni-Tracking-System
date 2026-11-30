@@ -11,6 +11,50 @@ const cors = {
 };
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+
+// ---------- Sending email (Resend) ----------
+type Mail = { from: string; to: string[]; subject: string; html: string };
+/** Addresses that can never receive mail (test and reserved domains, e.g. test accounts @example.com) */
+const undeliverable = (e: string) => /@(?:[^@]+\.)?(?:example\.(?:com|org|net)|test|invalid|localhost|local)$/i.test(e.trim());
+/**
+ * Sends the messages in batches of 100. If the email service refuses a batch (often because of
+ * one bad address), the messages in it are sent one at a time so everyone else still gets theirs.
+ */
+async function sendAll(key: string, messages: Mail[]): Promise<{ sent: number; failedTo: Set<string>; lastError: string }> {
+  const failedTo = new Set<string>();
+  let sent = 0;
+  let lastError = '';
+  const post = (url: string, body: unknown) =>
+    fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  for (let i = 0; i < messages.length; i += 100) {
+    const batch = messages.slice(i, i + 100);
+    const res = await post('https://api.resend.com/emails/batch', batch);
+    if (res.ok) {
+      sent += batch.length;
+      continue;
+    }
+    const detail = await res.json().catch(() => ({}));
+    lastError = String(detail?.message || `Email service returned ${res.status}`);
+    console.error(`[mail] batch of ${batch.length} refused (${res.status}): ${lastError}`);
+    // Sending limit reached: the rest would fail too
+    if (res.status === 429) {
+      messages.slice(i).forEach((m) => failedTo.add(m.to[0]));
+      break;
+    }
+    for (const m of batch) {
+      const one = await post('https://api.resend.com/emails', m);
+      if (one.ok) sent++;
+      else {
+        failedTo.add(m.to[0]);
+        const d = await one.json().catch(() => ({}));
+        lastError = String(d?.message || `Email service returned ${one.status}`);
+        console.error(`[mail] one email to ${m.to[0].replace(/^[^@]*/, '***')} refused (${one.status}): ${lastError}`);
+      }
+      await new Promise((r) => setTimeout(r, 550)); // the email service allows about 2 requests a second
+    }
+  }
+  return { sent, failedTo, lastError };
+}
 const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
@@ -130,7 +174,7 @@ Deno.serve(async (req) => {
       .from('profiles')
       .select('email, email_jobs, job_alert_types, job_alert_remote_only, job_alert_min_salary')
       .in('id', ids.slice(i, i + 500));
-    emails.push(...(ps || []).filter((p) => p.email && wantsJob(p)).map((p) => p.email as string));
+    emails.push(...(ps || []).filter((p) => p.email && !undeliverable(p.email) && wantsJob(p)).map((p) => p.email as string));
   }
   // The poster always gets a copy as confirmation (also when Alumni Affairs approved it)
   let posterEmail = job.created_by === caller.user.id ? caller.user.email : null;
@@ -138,7 +182,7 @@ Deno.serve(async (req) => {
     const { data: poster } = await admin.from('profiles').select('email').eq('id', job.created_by).maybeSingle();
     posterEmail = poster?.email || null;
   }
-  if (posterEmail && !emails.includes(posterEmail.toLowerCase())) emails.push(posterEmail.toLowerCase());
+  if (posterEmail && !undeliverable(posterEmail) && !emails.includes(posterEmail.toLowerCase())) emails.push(posterEmail.toLowerCase());
 
   // Mark first so a retry can never send twice
   await admin.from('jobs').update({ emailed_at: new Date().toISOString() }).eq('id', job.id);
@@ -171,19 +215,7 @@ Deno.serve(async (req) => {
 </table>
 </div>`;
 
-  let sent = 0;
-  for (let i = 0; i < emails.length; i += 100) {
-    const batch = emails.slice(i, i + 100).map((to) => ({ from, to: [to], subject: `[OMSU Jobs] ${job.title} at ${job.company}`, html }));
-    const res = await fetch('https://api.resend.com/emails/batch', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(batch),
-    });
-    if (!res.ok) {
-      const detail = await res.json().catch(() => ({}));
-      return json({ error: detail?.message || `Email service returned ${res.status}`, sent }, 502);
-    }
-    sent += batch.length;
-  }
-  return json({ ok: true, sent, audience: department ? 'department' : 'everyone' });
+  const { sent, failedTo, lastError } = await sendAll(resendKey, emails.map((to) => ({ from, to: [to], subject: `[OMSU Jobs] ${job.title} at ${job.company}`, html })));
+  if (!sent && failedTo.size) return json({ error: lastError, sent: 0 }, 502);
+  return json({ ok: true, sent, failed: failedTo.size, audience: department ? 'department' : 'everyone' });
 });

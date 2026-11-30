@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { friendlyError } from '@/lib/errors';
+import { friendlyError, functionError } from '@/lib/errors';
 import { plural } from '@/lib/text';
 import { tr } from '@/lib/preferences';
 import { Req } from './RequiredMark';
@@ -135,7 +135,7 @@ export function JobBoard({ userRole, userId, posterName }: JobBoardProps) {
       const { data: mail, error: mailError } = await supabase.functions.invoke('notify-job', {
         body: { jobId: job.id, audience: job.emailAudience },
       });
-      if (mailError) toast.warning(t('Job approved, but the email could not be sent.'));
+      if (mailError) toast.warning(`${t('Job approved, but the email could not be sent.')} ${await functionError(mailError)}`, { duration: 10000 });
       else toast.success(t(plural(mail?.sent ?? 0, 'Job approved and emailed to {n} person.', 'Job approved and emailed to {n} people.'), { n: mail?.sent ?? 0 }));
     } else {
       toast.success(t('Job approved. It is now on the Job Board.'));
@@ -773,15 +773,9 @@ function JobPostingForm({
         body: { jobId: created.id, audience: emailAudience },
       });
       if (mailError) {
-        let message = 'Job posted, but the email could not be sent.';
-        try {
-          const body = await (mailError as any).context?.json();
-          if (body?.error) message = `Job posted. ${body.error}`;
-        } catch {
-          /* keep default */
-        }
-        toast.warning(message);
+        toast.warning(`${tr('Job posted, but the email could not be sent.')} ${await functionError(mailError)}`, { duration: 10000 });
       } else {
+        if (mail?.failed) toast.warning(tr(plural(mail.failed, '{n} email could not be delivered.', '{n} emails could not be delivered.'), { n: mail.failed }));
         toast.success(t(plural(mail?.sent ?? 0, 'Job posted and emailed to {n} person (including your copy).', 'Job posted and emailed to {n} people (including your copy).'), { n: mail?.sent ?? 0 }));
       }
     } else {

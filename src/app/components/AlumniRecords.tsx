@@ -4,11 +4,11 @@ import { tr } from '@/lib/preferences';
 import { LoadingState, ErrorState } from './DataState';
 import { supabase } from '@/lib/supabase';
 import { mdy } from '@/lib/dates';
-import { facebookUrl, capitalizeWords, feedbackTone, FeedbackTone } from '@/lib/text';
+import { facebookUrl, capitalizeWords, feedbackTone, FeedbackTone, plural } from '@/lib/text';
 import { programName, PROGRAMS } from '@/lib/programs';
 import { toast } from 'sonner';
 import { confirmDialog } from './ConfirmDialog';
-import { useAlumniRecords, AlumniRecord, currentJob, isEmployed, ageFrom, patchRecord } from '@/lib/alumni';
+import { useAlumniRecords, AlumniRecord, currentJob, isEmployed, ageFrom, patchRecord, surnameFirst } from '@/lib/alumni';
 
 const statusClass = (s: string) =>
   s === 'Employed'
@@ -20,7 +20,7 @@ const statusClass = (s: string) =>
     : 'bg-slate-500/10 text-slate-600 border-slate-500/20';
 import { CsvImport } from './CsvImport';
 import { Pagination, usePaged } from './Pagination';
-import { Upload } from 'lucide-react';
+import { Loader2, Upload } from 'lucide-react';
 import { Search, Download, Filter, Mail, Briefcase, Calendar, Building2, Facebook, User, MapPin, GraduationCap, ClipboardList, HelpCircle, X, FileText } from 'lucide-react';
 
 interface AlumniRecordsProps {
@@ -61,10 +61,12 @@ export function AlumniRecords({ userRole }: AlumniRecordsProps) {
     }
 
     // 2. Text Search Match
-    const fullName = `${record.givenName} ${record.lastName}`.toLowerCase();
+    // Search works with either order ("donalyn abad", "abad donalyn", "abad, donalyn")
+    const plain = (t: string) => t.toLowerCase().replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
+    const fullName = plain(`${record.givenName} ${record.lastName} | ${record.lastName} ${record.givenName} ${record.middleName || ''}`);
     const matchesSearch =
-      fullName.includes(searchQuery.toLowerCase()) ||
-      record.email.toLowerCase().includes(searchQuery.toLowerCase());
+      fullName.includes(plain(searchQuery)) ||
+      (record.email || '').toLowerCase().includes(searchQuery.toLowerCase().trim());
 
     // 3. Batch Filter
     const matchesBatch = filterBatch === 'all' || record.batch === filterBatch;
@@ -101,16 +103,66 @@ export function AlumniRecords({ userRole }: AlumniRecordsProps) {
   const batches = Array.from(new Set(records.map(r => r.batch))).sort().reverse();
   const courses = ['BSIT', 'BEED', 'BSBA-FM', 'BSBA-OM', 'BSOA'];
 
-  const handleDownload = () => {
-    const scopeName = courseScope || (filterCourse === 'all' ? 'All Programs' : filterCourse);
-    const csvContent = generateCSV(filteredRecords);
-    const blob = new Blob([csvContent], { type: 'text/csv' });
+  const [exporting, setExporting] = useState(false);
+  const saveFile = (blob: Blob, name: string) => {
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `OMSU_Alumni_${scopeName}_${new Date().toISOString().split('T')[0]}.csv`;
+    a.download = name;
     a.click();
     window.URL.revokeObjectURL(url);
+  };
+  /**
+   * Exports the list as a spreadsheet (CSV). When graduates uploaded proof of employment, the
+   * download is a ZIP with the spreadsheet and a "Proof of Employment" folder (one folder per
+   * graduate); the spreadsheet says which file belongs to which job.
+   */
+  const handleDownload = async () => {
+    const scopeName = (courseScope || (filterCourse === 'all' ? 'All Programs' : filterCourse)).replace(/\s+/g, '_');
+    const base = `OMSU_Alumni_${scopeName}_${new Date().toISOString().split('T')[0]}`;
+    const proofs = filteredRecords.flatMap((r) =>
+      (r.employmentHistory || []).filter((j) => j.proofPath).map((j, i) => ({ r, j, i }))
+    );
+    if (!proofs.length) {
+      saveFile(new Blob([generateCSV(filteredRecords)], { type: 'text/csv' }), `${base}.csv`);
+      return;
+    }
+    setExporting(true);
+    const toastId = toast.loading(tr('Collecting {n} proof of employment files...', { n: proofs.length }));
+    const safe = (t: string) => t.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'file';
+    const files: Record<string, Uint8Array> = {};
+    const proofCell = new Map<string, string[]>();
+    let failed = 0;
+    for (let k = 0; k < proofs.length; k += 4) {
+      await Promise.all(
+        proofs.slice(k, k + 4).map(async ({ r, j, i }) => {
+          const ext = (j.proofName || j.proofPath || '').match(/\.[a-z0-9]{2,5}$/i)?.[0] || '';
+          // One folder per graduate: name, program and year (two graduates can share a name)
+          const folder = safe(`${r.lastName}_${r.givenName}_${r.course}_${r.yearGraduated || r.batch}`);
+          let name = `Proof of Employment/${folder}/${i + 1}_${safe(j.company || 'Job')}_${safe((j.proofName || 'proof').replace(/\.[a-z0-9]{2,5}$/i, ''))}${ext}`;
+          for (let n = 2; files[name]; n++) name = name.replace(/(\.[a-z0-9]{2,5})?$/i, `_${n}$1`);
+          const { data, error } = await supabase.storage.from('employment-proofs').download(j.proofPath as string);
+          const list = proofCell.get(r.id) || [];
+          if (error || !data) {
+            failed++;
+            list.push(`${j.company || 'Job'}: ${tr('could not be downloaded')}`);
+          } else {
+            files[name] = new Uint8Array(await data.arrayBuffer());
+            list.push(name);
+          }
+          proofCell.set(r.id, list);
+        })
+      );
+    }
+    files[`${base}.csv`] = new TextEncoder().encode(generateCSV(filteredRecords, proofCell));
+    const { zipSync } = await import('fflate');
+    // Files are stored as they are (PDFs and photos are already compressed)
+    const zip = zipSync(files, { level: 0 });
+    saveFile(new Blob([zip], { type: 'application/zip' }), `${base}.zip`);
+    toast.dismiss(toastId);
+    if (failed) toast.warning(tr(plural(failed, '{n} proof file could not be downloaded.', '{n} proof files could not be downloaded.'), { n: failed }));
+    else toast.success(tr('Downloaded the list with {n} proof of employment files.', { n: proofs.length }));
+    setExporting(false);
   };
 
   // Full backup (panel: back up the system): every table Alumni Affairs can read, as one JSON file.
@@ -150,13 +202,14 @@ export function AlumniRecords({ userRole }: AlumniRecordsProps) {
     setBackingUp(false);
   };
 
-  const generateCSV = (records: AlumniRecord[]) => {
+  const generateCSV = (records: AlumniRecord[], proofs?: Map<string, string[]>) => {
     const headers = [
       'Last Name', 'Given Name', 'Middle Name', 'Email', 'Sex', 'Date of Birth',
       'Civil Status', 'Mobile No.', 'Present Address', 'Permanent Address', 'Facebook Name', 'Twitter', 'Other Social Network', 'Other Social ID',
       'Course', 'Batch', 'Campus',
       'Status', 'Employment Status', 'Job Title', 'Organization', 'Employer Address', 'Employer Contact', 'Company Type',
-      'Length of Service', 'Suggestions'
+      'Length of Service', 'Suggestions',
+      ...(proofs ? ['Proof of Employment (files in the ZIP)'] : []),
     ];
     const rows = records.map(r => [
       r.lastName,
@@ -184,7 +237,8 @@ export function AlumniRecords({ userRole }: AlumniRecordsProps) {
       r.employerContact || '',
       r.employerType || '',
       r.lengthOfService || '',
-      r.suggestions || ''
+      r.suggestions || '',
+      ...(proofs ? [(proofs.get(r.id) || []).join('; ')] : []),
     ]);
     // Quote every cell so commas and line breaks in answers don't break the columns
     const cell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -217,11 +271,11 @@ export function AlumniRecords({ userRole }: AlumniRecordsProps) {
           </button>
           <button
             onClick={handleDownload}
-            disabled={filteredRecords.length === 0}
+            disabled={filteredRecords.length === 0 || exporting}
             className="flex items-center gap-2 px-4 py-2.5 bg-primary text-primary-foreground rounded-xl text-sm font-semibold hover:bg-[#001740] disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <Download size={18} />
-            {tr("Export CSV")}
+            {exporting ? <Loader2 size={18} className="animate-spin" /> : <Download size={18} />}
+            {exporting ? tr('Preparing…') : tr('Export')}
           </button>
           {isSuperAdmin && (
             <button
@@ -358,7 +412,7 @@ export function AlumniRecords({ userRole }: AlumniRecordsProps) {
                 <div key={record.id} className="bg-card rounded-2xl p-5 shadow-sm space-y-4">
                   <div className="flex justify-between items-start gap-2">
                     <div>
-                      <h4 className="font-bold text-foreground text-base">{record.givenName} {record.lastName}</h4>
+                      <h4 className="font-bold text-foreground text-base">{surnameFirst(record)}</h4>
                       <p className="text-xs text-muted-foreground break-all">{record.email}</p>
                     </div>
                     <span
@@ -417,7 +471,7 @@ export function AlumniRecords({ userRole }: AlumniRecordsProps) {
                     {paged.pageItems.map((record) => (
                       <tr key={record.id} className="hover:bg-muted/20 transition-colors">
                         <td className="px-6 py-4">
-                          <div className="font-semibold text-foreground">{record.givenName} {record.lastName}</div>
+                          <div className="font-semibold text-foreground">{surnameFirst(record)}</div>
                           <div className="text-xs text-muted-foreground">{record.email}</div>
                         </td>
                         <td className="px-6 py-4">
@@ -501,7 +555,7 @@ export function AlumniRecords({ userRole }: AlumniRecordsProps) {
                 <div className="flex justify-between items-start gap-4">
                   <div>
                     <h4 className="font-extrabold text-foreground text-lg">
-                      {r.givenName} {r.lastName}
+                      {surnameFirst(r)}
                     </h4>
                     <p className="text-xs text-muted-foreground flex items-center gap-1.5 mt-0.5">
                       <GraduationCap size={13} /> {r.course} • Batch {r.batch}
@@ -654,7 +708,7 @@ function RecordDetailModal({
               {record.givenName[0]}{record.lastName[0]}
             </div>
             <div>
-              <h3 className="text-xl sm:text-2xl font-black text-foreground leading-tight">{record.givenName} {record.lastName}</h3>
+              <h3 className="text-xl sm:text-2xl font-black text-foreground leading-tight">{surnameFirst(record)}</h3>
               <p className="text-sm text-muted-foreground mt-0.5">{record.course} · {record.batch}</p>
             </div>
           </div>
