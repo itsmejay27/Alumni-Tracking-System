@@ -251,8 +251,8 @@ export function Analytics({ userRole }: AnalyticsProps) {
             <div className="flex flex-1 rounded-lg bg-muted p-1" role="group" aria-label={tr('Chart view')}>
               {(
                 [
-                  ['updates', 'By reporting year'],
-                  ['graduation', 'By graduation year'],
+                  ['updates', 'Reporting year'],
+                  ['graduation', 'Graduation year'],
                 ] as const
               ).map(([id, label]) => (
                 <button
