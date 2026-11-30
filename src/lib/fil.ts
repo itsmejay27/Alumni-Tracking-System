@@ -1592,4 +1592,7 @@ export const FIL: Record<string, string> = {
   "The year they updated their record": "Taon na nag-update sila ng record",
   "The year they graduated": "Taon ng kanilang pagtatapos",
   "{e} of {n} employed": "{e} sa {n} ang may trabaho",
+  "By reporting year": "Ayon sa taon ng pag-uulat",
+  "Employment rate": "Employment rate",
+  "Not reported": "Walang ulat",
 };

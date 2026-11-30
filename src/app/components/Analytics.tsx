@@ -19,10 +19,10 @@ interface AnalyticsProps {
 
 type Metric = 'rate' | 'employed' | 'unemployed' | 'untracked';
 const METRICS: { id: Metric; label: string }[] = [
-  { id: 'rate', label: 'Employment rate (%)' },
-  { id: 'employed', label: 'Employed (count)' },
-  { id: 'unemployed', label: 'Unemployed (count)' },
-  { id: 'untracked', label: 'Not tracked (count)' },
+  { id: 'rate', label: 'Employment rate' },
+  { id: 'employed', label: 'Employed' },
+  { id: 'unemployed', label: 'Unemployed' },
+  { id: 'untracked', label: 'Not tracked' },
 ];
 
 /** One graduate's status as reported in one calendar year (table status_reports) */
@@ -246,19 +246,19 @@ export function Analytics({ userRole }: AnalyticsProps) {
             </p>
           </div>
           {/* Fixed spot and fixed sizes, so nothing jumps when a button is pressed */}
-          <div className="flex flex-col items-start lg:items-end gap-2 shrink-0">
-            <div className="flex items-center gap-2">
-            <div className="inline-flex rounded-lg bg-muted p-1" role="group" aria-label={tr('Chart view')}>
+          <div className="inline-grid gap-2 shrink-0 self-start">
+            <div className="flex items-stretch gap-2">
+            <div className="flex flex-1 rounded-lg bg-muted p-1" role="group" aria-label={tr('Chart view')}>
               {(
                 [
-                  ['updates', 'By year of update'],
+                  ['updates', 'By reporting year'],
                   ['graduation', 'By graduation year'],
                 ] as const
               ).map(([id, label]) => (
                 <button
                   key={id}
                   onClick={() => setView(id)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${view === id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                  className={`flex-1 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${view === id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
                 >
                   {tr(label)}
                 </button>
@@ -272,19 +272,19 @@ export function Analytics({ userRole }: AnalyticsProps) {
               <SameWidth labels={[tr('Chart'), tr('Table')]} show={showTable ? tr('Chart') : tr('Table')} />
             </button>
             </div>
-            <div className="inline-flex flex-wrap rounded-lg bg-muted p-1">
+            <div className="flex flex-wrap rounded-lg bg-muted p-1">
               {METRICS.map((m) => (
                 <button
                   key={m.id}
                   onClick={() => setMetric(m.id)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                  className={`flex-1 whitespace-nowrap px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                     metric === m.id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   {m.id === 'untracked' ? (
                     <SameWidth
-                      labels={[tr('No update that year (count)'), tr(m.label)]}
-                      show={tr(view === 'updates' ? 'No update that year (count)' : m.label)}
+                      labels={[tr('Not reported'), tr(m.label)]}
+                      show={tr(view === 'updates' ? 'Not reported' : m.label)}
                     />
                   ) : (
                     tr(m.label)
