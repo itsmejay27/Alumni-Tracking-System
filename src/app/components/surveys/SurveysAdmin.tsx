@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { BarChart3, Copy, Lock, Pencil, Plus, Trash2, Unlock, X } from 'lucide-react';
+import { Archive, ArchiveRestore, BarChart3, Copy, Lock, Pencil, Plus, Trash2, Unlock, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { tr, useT } from '@/lib/preferences';
 import { friendlyError } from '@/lib/errors';
@@ -80,16 +80,28 @@ export function SurveysAdmin({ userRole }: { userRole: string }) {
     }
     const { error: err } = await supabase.from('surveys').update({ status }).eq('id', s.id);
     if (err) return toast.error(friendlyError(err, 'Could not save the survey.'));
-    toast.success(status === 'open' ? tr('Survey opened to alumni.') : status === 'closed' ? tr('Survey closed. No new answers are accepted.') : tr('Survey saved.'));
+    toast.success(
+      status === 'open'
+        ? tr('Survey opened to alumni.')
+        : status === 'archived'
+          ? tr('Survey archived. Its answers are kept.')
+          : s.status === 'archived'
+            ? tr('Survey unarchived. It is closed; press Open when you want alumni to answer it.')
+            : tr('Survey closed. No new answers are accepted.')
+    );
     load();
   };
 
+  /** Archive hides a survey and keeps its answers; unarchive brings it back as Closed (not open to alumni). */
+  const archive = async (s: Survey) => {
+    if (!(await confirmDialog({ title: t('Archive this survey?'), message: t('It is hidden from the list and closed to alumni. Its answers are kept, and you can unarchive it any time.'), confirmLabel: t('Archive') }))) return;
+    setStatus(s, 'archived');
+  };
+  const unarchive = (s: Survey) => setStatus(s, 'closed');
+
+  /** Only surveys nobody answered can be deleted. */
   const remove = async (s: Survey) => {
-    const answered = counts[s.id]?.started || 0;
-    if (answered) {
-      if (!(await confirmDialog({ title: t('Archive this survey?'), message: t('Graduates already answered it, so it cannot be deleted. Archiving hides it and keeps the answers.'), confirmLabel: t('Archive') }))) return;
-      return setStatus(s, 'archived');
-    }
+    if (counts[s.id]?.started) return;
     if (!(await confirmDialog({ title: t('Delete this survey?'), message: t('It has no answers yet. This cannot be undone.'), confirmLabel: t('Delete'), danger: true }))) return;
     const { error: err } = await supabase.from('surveys').delete().eq('id', s.id);
     if (err) return toast.error(friendlyError(err, 'Could not delete the survey.'));
@@ -184,9 +196,20 @@ export function SurveysAdmin({ userRole }: { userRole: string }) {
                     <Lock size={14} /> {t('Close')}
                   </button>
                 )}
-                {manage && (
-                  <button onClick={() => remove(s)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-red-600 hover:bg-red-500/10" aria-label={t('Delete or archive')}>
-                    <Trash2 size={14} />
+                {manage && s.status !== 'archived' && (
+                  <button onClick={() => archive(s)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-border hover:bg-muted">
+                    <Archive size={14} /> {t('Archive')}
+                  </button>
+                )}
+                {manage && s.status === 'archived' && (
+                  <button onClick={() => unarchive(s)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-border hover:bg-muted">
+                    <ArchiveRestore size={14} /> {t('Unarchive')}
+                  </button>
+                )}
+                {/* Delete only when nobody has answered (answers are never thrown away) */}
+                {manage && !c.started && (
+                  <button onClick={() => remove(s)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-red-600 hover:bg-red-500/10">
+                    <Trash2 size={14} /> {t('Delete')}
                   </button>
                 )}
               </div>

@@ -1565,4 +1565,8 @@ export const FIL: Record<string, string> = {
   "Question {n} needs at least 1 statement.": "Kailangan ng tanong {n} ng kahit 1 pahayag.",
   "Short surveys from your program and the Alumni Affairs Office. Your answers help improve OMSU programs.": "Maiikling survey mula sa iyong programa at sa Alumni Affairs Office. Nakakatulong ang iyong sagot sa pagpapabuti ng mga programa ng OMSU.",
   "Answer the required survey first, then write your suggestions": "Sagutan po muna ang required na survey, saka isulat ang iyong mungkahi",
+  "It is hidden from the list and closed to alumni. Its answers are kept, and you can unarchive it any time.": "Itatago ito sa listahan at isasara sa alumni. Mananatili ang mga sagot, at maaari mo itong i-unarchive anumang oras.",
+  "Survey archived. Its answers are kept.": "Na-archive na po ang survey. Mananatili ang mga sagot.",
+  "Survey unarchived. It is closed; press Open when you want alumni to answer it.": "Na-unarchive na po ang survey. Sarado ito; pindutin ang Buksan kapag gusto mong sagutan ito ng alumni.",
+  "Unarchive": "I-unarchive",
 };
