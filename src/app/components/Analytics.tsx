@@ -262,33 +262,25 @@ export function Analytics({ userRole }: AnalyticsProps) {
           </div>
         </div>
 
-        <div className="mt-4 mb-5 flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-6 rounded-xl border border-border bg-muted/30 p-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-muted-foreground w-12 shrink-0">{tr('View')}</span>
-            <div className="inline-flex flex-wrap rounded-lg bg-muted p-1" role="group" aria-label={tr('View')}>
-              {(
-                [
-                  ['updates', 'By year of update'],
-                  ['graduation', 'By graduation year'],
-                ] as const
-              ).map(([id, label]) => (
-                <button key={id} onClick={() => setView(id)} aria-pressed={view === id} className={SEG + (view === id ? SEG_ON : SEG_OFF)}>
-                  {tr(label)}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="hidden lg:block w-px self-stretch bg-border" aria-hidden />
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-muted-foreground w-12 shrink-0">{tr('Show')}</span>
-            <div className="inline-flex flex-wrap rounded-lg bg-muted p-1" role="group" aria-label={tr('Show')}>
+        {/* Two plain choices, read like a sentence */}
+        <div className="mt-4 mb-5 grid grid-cols-1 sm:grid-cols-2 gap-3 sm:max-w-2xl">
+          <label className="flex flex-col gap-1">
+            <span className="text-xs font-medium text-muted-foreground">{tr('Count each graduate in')}</span>
+            <select value={view} onChange={(e) => setView(e.target.value as typeof view)} className="filter-select w-full">
+              <option value="updates">{tr('The year they updated their record')}</option>
+              <option value="graduation">{tr('The year they graduated')}</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-xs font-medium text-muted-foreground">{tr('Show')}</span>
+            <select value={metric} onChange={(e) => setMetric(e.target.value as Metric)} className="filter-select w-full">
               {METRICS.map((m) => (
-                <button key={m.id} onClick={() => setMetric(m.id)} aria-pressed={metric === m.id} className={SEG + (metric === m.id ? SEG_ON : SEG_OFF)}>
+                <option key={m.id} value={m.id}>
                   {tr(m.id === 'untracked' && view === 'updates' ? 'No update that year (count)' : m.label)}
-                </button>
+                </option>
               ))}
-            </div>
-          </div>
+            </select>
+          </label>
         </div>
 
         {/* Legend (always shown; identity never by color alone: each line also has its own dash) */}

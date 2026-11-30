@@ -1588,4 +1588,7 @@ export const FIL: Record<string, string> = {
   "By graduation year": "Ayon sa taon ng pagtatapos",
   "No update that year (count)": "Walang update sa taong iyon (bilang)",
   "View": "Tingnan",
+  "Count each graduate in": "Bilangin ang bawat graduate sa",
+  "The year they updated their record": "Taon na nag-update sila ng record",
+  "The year they graduated": "Taon ng kanilang pagtatapos",
 };
