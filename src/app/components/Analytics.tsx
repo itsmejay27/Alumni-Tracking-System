@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { functionError } from '@/lib/errors';
 import { percent, plural } from '@/lib/text';
 import { tr } from '@/lib/preferences';
@@ -12,6 +12,7 @@ import { mdy } from '@/lib/dates';
 import { AlumniRecord, Course, courseScopeForRole, currentJob, isEmployed, isTracked, useAlumniRecords, surnameFirst } from '@/lib/alumni';
 import { PROGRAMS, INDUSTRIES } from '@/lib/programs';
 import { LoadingState, ErrorState } from './DataState';
+import { useLiveReload } from '@/lib/live';
 
 interface AnalyticsProps {
   userRole: string;
@@ -19,11 +20,19 @@ interface AnalyticsProps {
 
 type Metric = 'rate' | 'employed' | 'unemployed' | 'untracked';
 const METRICS: { id: Metric; label: string }[] = [
-  { id: 'rate', label: 'Employment rate (%)' },
-  { id: 'employed', label: 'Employed (count)' },
-  { id: 'unemployed', label: 'Unemployed (count)' },
-  { id: 'untracked', label: 'Not tracked (count)' },
+  { id: 'rate', label: 'Employment rate' },
+  { id: 'employed', label: 'Employed' },
+  { id: 'unemployed', label: 'Unemployed' },
+  { id: 'untracked', label: 'Not tracked' },
 ];
+
+/** One graduate's status as reported in one calendar year (table status_reports) */
+interface StatusReport {
+  record_id: string;
+  course: string;
+  year: number;
+  status: 'Employed' | 'Self-Employed' | 'Unemployed';
+}
 
 const isGovernment = (t?: string) => t === 'Government';
 const isPrivate = (t?: string) => t === 'Private';
@@ -43,6 +52,24 @@ export function Analytics({ userRole }: AnalyticsProps) {
   const [metric, setMetric] = useState<Metric>('rate');
   const [showTable, setShowTable] = useState(false);
   const [chartHover, setChartHover] = useState(false);
+  // Chart view: by the year each status was reported (default), or by graduation year (current status)
+  const [view, setView] = useState<'updates' | 'graduation'>('updates');
+  const [reports, setReports] = useState<StatusReport[]>([]);
+  const loadReports = useCallback(async () => {
+    const all: StatusReport[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error: err } = await supabase.from('status_reports').select('record_id, course, year, status').range(from, from + 999);
+      if (err) return;
+      all.push(...((data || []) as StatusReport[]));
+      if (!data || data.length < 1000) break;
+    }
+    setReports(all);
+  }, []);
+  useEffect(() => {
+    loadReports();
+  }, [loadReports]);
+  // A saved record also updates its yearly status
+  useLiveReload(['alumni_records'], loadReports);
 
   const visiblePrograms = PROGRAMS.filter((p) => (scope ? p.code === scope : program === 'all' || p.code === program));
   const inProgram = records.filter((r) => visiblePrograms.some((p) => p.code === r.course));
@@ -67,8 +94,39 @@ export function Analytics({ userRole }: AnalyticsProps) {
   // Shares of the jobs whose type of employer is known
   const specified = jobs.length - unspecified;
 
-  // Line chart: one line per program, x = year graduated
-  const chartData = useMemo(() => {
+  // Line chart "By year of update": x = calendar year; each year counts only the graduates who
+  // reported a status that year (imported lists count for the graduation year)
+  const updateData = useMemo(() => {
+    const byId = new Map(filtered.map((r) => [r.id, r]));
+    const mine = reports.filter((x) => byId.has(x.record_id));
+    if (!mine.length) return [];
+    const thisYear = new Date().getFullYear();
+    const first = Math.min(...mine.map((x) => x.year));
+    const out: Record<string, number | string | null>[] = [];
+    for (let y = first; y <= Math.max(thisYear, ...mine.map((x) => x.year)); y++) {
+      const row: Record<string, number | string | null> = { year: y };
+      for (const p of visiblePrograms) {
+        const rs = mine.filter((x) => x.year === y && byId.get(x.record_id)!.course === p.code);
+        if (metric === 'untracked') {
+          const graduated = filtered.filter((r) => r.course === p.code && r.yearGraduated && r.yearGraduated <= y).length;
+          row[p.code] = graduated ? graduated - rs.length : null;
+          continue;
+        }
+        if (!rs.length) {
+          row[p.code] = null;
+          continue;
+        }
+        const e = rs.filter((x) => x.status !== 'Unemployed').length;
+        row[p.code] = metric === 'rate' ? Number(percent(e, rs.length)) : metric === 'employed' ? e : rs.length - e;
+        row[`${p.code}__of`] = `${e}/${rs.length}`;
+      }
+      out.push(row);
+    }
+    return out;
+  }, [reports, filtered, visiblePrograms.map((p) => p.code).join(','), metric]);
+
+  // Line chart "By graduation year": x = year graduated, current status
+  const gradData = useMemo(() => {
     return years.map((y) => {
       const row: Record<string, number | string | null> = { year: y };
       for (const p of visiblePrograms) {
@@ -84,10 +142,12 @@ export function Analytics({ userRole }: AnalyticsProps) {
         }
         const e = rs.filter(isEmployed).length;
         row[p.code] = metric === 'rate' ? Number(percent(e, rs.length)) : metric === 'employed' ? e : rs.length - e;
+        row[`${p.code}__of`] = `${e}/${rs.length}`;
       }
       return row;
     });
   }, [records, years.join(','), visiblePrograms.map((p) => p.code).join(','), metric]);
+  const chartData = view === 'updates' ? updateData : gradData;
   const programsWithData = visiblePrograms.filter((p) => chartData.some((d) => d[p.code] != null));
 
   // Program comparison (government vs private)
@@ -179,31 +239,63 @@ export function Analytics({ userRole }: AnalyticsProps) {
 
       {/* Line chart */}
       <div className="bg-card rounded-2xl p-5 sm:p-6 shadow-sm">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-5">
-          <div>
-            <h3 className="font-semibold">{tr("Program comparison by graduation year")}</h3>
-            <p className="text-xs text-muted-foreground mt-0.5">{tr("Each line is one program")}</p>
+        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3 mb-5">
+          <div className="flex-1 min-w-0">
+            <h3 className="font-semibold">{view === 'updates' ? tr('Employment by year') : tr('Program comparison by graduation year')}</h3>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {view === 'updates'
+                ? tr('Each year counts only the graduates who updated their record that year. Imported graduate lists count for the graduation year.')
+                : tr('Each line is one program. Graduates are counted in their graduation year, with their current status.')}
+              {year !== 'all' && ` ${tr('Class of {year} only.', { year })}`}
+            </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-lg bg-muted p-1">
-              {METRICS.map((m) => (
+          {/* Fixed spot and fixed sizes, so nothing jumps when a button is pressed */}
+          <div className="inline-grid gap-2 shrink-0 self-start">
+            <div className="flex items-stretch gap-2">
+            <div className="flex flex-1 rounded-lg bg-muted p-1" role="group" aria-label={tr('Chart view')}>
+              {(
+                [
+                  ['updates', 'Reporting year'],
+                  ['graduation', 'Graduation year'],
+                ] as const
+              ).map(([id, label]) => (
                 <button
-                  key={m.id}
-                  onClick={() => setMetric(m.id)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                    metric === m.id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                  key={id}
+                  onClick={() => setView(id)}
+                  className={`flex-1 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${view === id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
                 >
-                  {tr(m.label)}
+                  {tr(label)}
                 </button>
               ))}
             </div>
             <button
               onClick={() => setShowTable((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:bg-muted"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-muted-foreground bg-muted hover:text-foreground"
             >
-              {showTable ? <LineIcon size={14} /> : <Table2 size={14} />} {showTable ? tr('Chart') : tr('Table')}
+              {showTable ? <LineIcon size={14} /> : <Table2 size={14} />}
+              <SameWidth labels={[tr('Chart'), tr('Table')]} show={showTable ? tr('Chart') : tr('Table')} />
             </button>
+            </div>
+            <div className="flex flex-wrap rounded-lg bg-muted p-1">
+              {METRICS.map((m) => (
+                <button
+                  key={m.id}
+                  onClick={() => setMetric(m.id)}
+                  className={`flex-1 whitespace-nowrap px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                    metric === m.id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {m.id === 'untracked' ? (
+                    <SameWidth
+                      labels={[tr('Not reported'), tr(m.label)]}
+                      show={tr(view === 'updates' ? 'Not reported' : m.label)}
+                    />
+                  ) : (
+                    tr(m.label)
+                  )}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -226,7 +318,7 @@ export function Analytics({ userRole }: AnalyticsProps) {
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-muted-foreground">
-                  <th className="py-2 pr-4 font-medium">{tr("Year graduated")}</th>
+                  <th className="py-2 pr-4 font-medium">{view === 'updates' ? tr('Year') : tr('Year graduated')}</th>
                   {programsWithData.map((p) => (
                     <th key={p.code} className="py-2 px-3 font-medium text-right">{p.code}</th>
                   ))}
@@ -239,6 +331,9 @@ export function Analytics({ userRole }: AnalyticsProps) {
                     {programsWithData.map((p) => (
                       <td key={p.code} className="py-2 px-3 text-right tabular-nums">
                         {d[p.code] == null ? '–' : `${d[p.code]}${metric === 'rate' ? '%' : ''}`}
+                        {d[p.code] != null && metric === 'rate' && d[`${p.code}__of`] && (
+                          <span className="block text-[11px] text-muted-foreground">{ofText(String(d[`${p.code}__of`]))}</span>
+                        )}
                       </td>
                     ))}
                   </tr>
@@ -269,7 +364,7 @@ export function Analytics({ userRole }: AnalyticsProps) {
                 <Tooltip
                   active={chartHover ? undefined : false}
                   cursor={{ stroke: 'var(--muted-foreground)', strokeDasharray: '3 3' }}
-                  content={<ChartTooltip metric={metric} />}
+                  content={<ChartTooltip metric={metric} view={view} />}
                 />
                 {programsWithData.map((p) => (
                   <Line
@@ -282,7 +377,7 @@ export function Analytics({ userRole }: AnalyticsProps) {
                     strokeDasharray={p.dash}
                     dot={{ r: 4, strokeWidth: 2, fill: 'var(--card)' }}
                     activeDot={{ r: 5, strokeWidth: 2, stroke: 'var(--card)' }}
-                    connectNulls
+                    connectNulls={view !== 'updates'}
                     isAnimationActive={false}
                     label={<EndLabel name={p.code} lastIndex={lastIndexOf(chartData, p.code)} />}
                   />
@@ -347,6 +442,19 @@ export function Analytics({ userRole }: AnalyticsProps) {
   );
 }
 
+/** Shows one label but always takes the width of the longest, so a button never changes size. */
+function SameWidth({ labels, show }: { labels: string[]; show: string }) {
+  return (
+    <span className="inline-grid text-center">
+      {labels.map((l) => (
+        <span key={l} className={`col-start-1 row-start-1 ${l === show ? '' : 'invisible'}`} aria-hidden={l !== show}>
+          {l}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function lastIndexOf(data: Record<string, any>[], key: string) {
   for (let i = data.length - 1; i >= 0; i--) if (data[i][key] != null) return i;
   return -1;
@@ -363,11 +471,17 @@ function EndLabel(props: any) {
   );
 }
 
-function ChartTooltip({ active, payload, label, metric }: any) {
+/** "20/34" -> "20 of 34 employed" */
+function ofText(of: string) {
+  const [e, n] = of.split('/');
+  return tr('{e} of {n} employed', { e, n });
+}
+
+function ChartTooltip({ active, payload, label, metric, view }: any) {
   if (!active || !payload?.length) return null;
   return (
     <div className="rounded-xl bg-card shadow-lg border border-border px-3 py-2 text-xs">
-      <p className="font-semibold mb-1">{tr('Class of {year}', { year: label })}</p>
+      <p className="font-semibold mb-1">{view === 'updates' ? label : tr('Class of {year}', { year: label })}</p>
       {payload
         .filter((p: any) => p.value != null)
         .sort((a: any, b: any) => b.value - a.value)
@@ -379,6 +493,9 @@ function ChartTooltip({ active, payload, label, metric }: any) {
               {p.value}
               {metric === 'rate' ? '%' : ''}
             </span>
+            {metric === 'rate' && p.payload?.[`${p.dataKey}__of`] && (
+              <span className="text-muted-foreground tabular-nums">({ofText(p.payload[`${p.dataKey}__of`])})</span>
+            )}
           </p>
         ))}
     </div>

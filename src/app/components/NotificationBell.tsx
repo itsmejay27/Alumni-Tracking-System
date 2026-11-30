@@ -3,6 +3,7 @@ import { Bell, Briefcase, Megaphone, CheckCircle2, XCircle, Settings as Settings
 import { supabase } from '@/lib/supabase';
 import { useT } from '@/lib/preferences';
 import { mdy } from '@/lib/dates';
+import { useLiveReload } from '@/lib/live';
 
 interface Item {
   id: string;
@@ -60,6 +61,7 @@ export function NotificationBell({ userId, onOpenTab, tone = 'light' }: { userId
     setItems(list);
   }, [userId, t]);
 
+  useLiveReload(['announcements', 'jobs'], load);
   // Load now, every 2 minutes, and when the window gets focus again
   useEffect(() => {
     load();

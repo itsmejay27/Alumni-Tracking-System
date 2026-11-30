@@ -13,6 +13,7 @@ import { supabase } from '@/lib/supabase';
 import { courseScopeForRole } from '@/lib/alumni';
 import { roleLabel } from '@/lib/programs';
 import { LoadingState, ErrorState } from './DataState';
+import { useLiveReload } from '@/lib/live';
 
 interface Announcement {
   id: string;
@@ -100,6 +101,7 @@ export function Announcements({ userRole, authorName }: AnnouncementsProps) {
   useEffect(() => {
     load();
   }, [load]);
+  useLiveReload(['announcements'], load);
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();

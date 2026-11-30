@@ -8,6 +8,7 @@ import { confirmDialog } from '../ConfirmDialog';
 import { LoadingState, ErrorState } from '../DataState';
 import { Answers, Survey, SurveyResponse, answerableQuestions, fetchMyResponses, fetchSurveys, isOpenNow, isVisible, missingAnswers, saveMyResponse } from '@/lib/surveys';
 import { SurveyForm } from './SurveyForm';
+import { useLiveReload } from '@/lib/live';
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
@@ -17,8 +18,9 @@ export function useMySurveys() {
   const [responses, setResponses] = useState<SurveyResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const load = useCallback(async () => {
-    setLoading(true);
+  // quiet: a live refresh keeps what is on screen (no loading state), so an open form stays put
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const [s, r] = await Promise.all([fetchSurveys(), fetchMyResponses()]);
       setSurveys(s);
@@ -32,6 +34,7 @@ export function useMySurveys() {
   useEffect(() => {
     load();
   }, [load]);
+  useLiveReload(['surveys'], () => load(true));
   const byId = useMemo(() => new Map(responses.map((r) => [r.survey_id, r])), [responses]);
   /** Required surveys open now that the graduate has not submitted */
   const requiredPending = surveys.filter((s) => s.required && isOpenNow(s) && !byId.get(s.id)?.submitted_at);
