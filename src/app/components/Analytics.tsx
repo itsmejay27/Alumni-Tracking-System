@@ -12,7 +12,6 @@ import { mdy } from '@/lib/dates';
 import { AlumniRecord, Course, courseScopeForRole, currentJob, isEmployed, isTracked, useAlumniRecords, surnameFirst } from '@/lib/alumni';
 import { PROGRAMS, INDUSTRIES } from '@/lib/programs';
 import { LoadingState, ErrorState } from './DataState';
-import { SurveyResults } from './SurveyResults';
 
 interface AnalyticsProps {
   userRole: string;
@@ -177,7 +176,6 @@ export function Analytics({ userRole }: AnalyticsProps) {
 
       <IndustryPanel records={filtered} />
 
-      <SurveyResults records={filtered} />
 
       {/* Line chart */}
       <div className="bg-card rounded-2xl p-5 sm:p-6 shadow-sm">

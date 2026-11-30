@@ -5,8 +5,7 @@ import { RequiredLabel } from './RequiredMark';
 import { useT } from '@/lib/preferences';
 import { mdy, todayIso, serviceLength, formatMonths } from '@/lib/dates';
 import { capitalizeWords } from '@/lib/text';
-import { SurveyAnswers, surveyApplies, unansweredQuestions } from '@/lib/survey';
-import { PeoSurveyForm } from './PeoSurvey';
+import { useMySurveys } from './surveys/MySurveys';
 import {
   Save,
   Trash2,
@@ -39,6 +38,8 @@ interface AlumniProfileProps {
   onSaved?: () => void;
   /** New graduates must finish these before using the rest of the system */
   gate?: { missing: string[]; needsSave: boolean } | null;
+  /** Opens a survey on the Surveys page */
+  onOpenSurvey?: (id: string) => void;
 }
 
 const THIS_YEAR = new Date().getFullYear();
@@ -70,7 +71,7 @@ export function AlumniProfile(props: AlumniProfileProps) {
   return <AlumniProfileView key={version} {...props} onDiscard={() => setVersion((v) => v + 1)} />;
 }
 
-function AlumniProfileView({ currentUser, onUpdateProfile, onSaved, gate, onDiscard }: AlumniProfileProps & { onDiscard: () => void }) {
+function AlumniProfileView({ currentUser, onUpdateProfile, onSaved, gate, onDiscard, onOpenSurvey }: AlumniProfileProps & { onDiscard: () => void }) {
   const t = useT();
   const [loading, setLoading] = useState(true);
   const [record, setRecord] = useState<AlumniRecord | null>(null);
@@ -110,8 +111,6 @@ function AlumniProfileView({ currentUser, onUpdateProfile, onSaved, gate, onDisc
   const [page, setPage] = useState(0);
 
   const [suggestions, setSuggestions] = useState('');
-  // BSIT alumni answer the PEO survey before giving suggestions (panel: Ma'am Faye)
-  const [survey, setSurvey] = useState<SurveyAnswers>({});
   const [isPublic, setIsPublic] = useState(true);
 
   useEffect(() => {
@@ -154,7 +153,6 @@ function AlumniProfileView({ currentUser, onUpdateProfile, onSaved, gate, onDisc
         setHistory(h);
         setSavedIds(new Set(h.map((e) => e.id)));
         setSuggestions(rec.suggestions || '');
-        setSurvey(rec.peoSurvey?.answers || {});
         setIsPublic(rec.isPublic ?? true);
       })
       .catch((err) => toast.error(friendlyError(err, 'Could not load your record.')))
@@ -261,9 +259,11 @@ function AlumniProfileView({ currentUser, onUpdateProfile, onSaved, gate, onDisc
       jobDescription: employed ? latest!.jobDescription : undefined,
     };
   };
-  const needsSurvey = surveyApplies(course);
-  const surveyDone = needsSurvey && unansweredQuestions(survey).length === 0;
-  const feedbackSlice = () => ({ suggestions: suggestions.trim(), isPublic, ...(needsSurvey ? { peoSurvey: { answers: survey } } : {}) });
+  // Required surveys (e.g. the BSIT PEO survey) are answered before giving suggestions (panel: Ma'am Faye)
+  const { requiredPending } = useMySurveys();
+  const needsSurvey = requiredPending.length > 0;
+  const surveyDone = !needsSurvey;
+  const feedbackSlice = () => ({ suggestions: suggestions.trim(), isPublic });
 
   // Which sections have changes that are not saved yet (compared with what was loaded or last saved)
   const snapshot = (section: SectionId) =>
@@ -301,7 +301,7 @@ function AlumniProfileView({ currentUser, onUpdateProfile, onSaved, gate, onDisc
       if (!presentAddress.trim() || !permanentAddress.trim()) return 'Enter your present and permanent address';
     }
     if (section === 'feedback' && needsSurvey && suggestions.trim() && !surveyDone && suggestions.trim() !== (record?.suggestions || '').trim()) {
-      return 'Answer all the survey questions first, then write your suggestions';
+      return 'Answer the required survey first, then write your suggestions';
     }
     if (section === 'employment') {
       if (status !== 'Unemployed' && !history.some((h) => !h.endDate)) return 'Add your current job, or choose Unemployed';
@@ -317,7 +317,7 @@ function AlumniProfileView({ currentUser, onUpdateProfile, onSaved, gate, onDisc
   const draftState = {
     givenName, middleName, lastName, sex, dateOfBirth, civilStatus, mobileNo, facebookName, twitter,
     otherSocialNetwork, otherSocialId, presentAddress, permanentAddress, fatherName, fatherContact,
-    motherName, motherContact, course, campus, yearGraduated, status, history, suggestions, isPublic, otherDegrees, survey,
+    motherName, motherContact, course, campus, yearGraduated, status, history, suggestions, isPublic, otherDegrees,
   };
   const [draftReady, setDraftReady] = useState(false);
   // Restore once, right after the saved record has loaded
@@ -351,7 +351,6 @@ function AlumniProfileView({ currentUser, onUpdateProfile, onSaved, gate, onDisc
         if (Array.isArray(v.history)) setHistory(v.history);
         if ('suggestions' in v) setSuggestions(v.suggestions);
         if (Array.isArray(v.otherDegrees)) setOtherDegrees(v.otherDegrees);
-        if (v.survey && typeof v.survey === 'object') setSurvey(v.survey);
         if ('isPublic' in v) setIsPublic(v.isPublic);
         if (d.tab) setTab(d.tab);
       }
@@ -403,17 +402,11 @@ function AlumniProfileView({ currentUser, onUpdateProfile, onSaved, gate, onDisc
     if (!feedbackHistory.length && prevText) feedbackHistory.push({ text: prevText, at: record?.respondedAt || '' });
     const newText = suggestions.trim();
     if (newText && newText !== (feedbackHistory[feedbackHistory.length - 1]?.text || '')) feedbackHistory.push({ text: newText, at: nowIso });
-    const peoSurvey = needsSurvey
-      ? {
-          answers: survey,
-          completedAt: surveyDone ? record?.peoSurvey?.completedAt || nowIso : undefined,
-          updatedAt: nowIso,
-        }
-      : record?.peoSurvey;
     const next = {
       ...base,
       ...patch,
-      peoSurvey,
+      // Answers given before the survey builder existed stay in the record (they were copied to it)
+      peoSurvey: record?.peoSurvey,
       feedbackHistory: feedbackHistory.length ? feedbackHistory : undefined,
       id: record?.id,
       email: currentUser.email,
@@ -487,7 +480,7 @@ function AlumniProfileView({ currentUser, onUpdateProfile, onSaved, gate, onDisc
     },
     { id: 'education', label: tr('Education'), saveLabel: 'Save education', done: !!course && !!yearGraduated },
     { id: 'employment', label: tr('Employment'), saveLabel: 'Save employment', done: validateSafe('employment') },
-    { id: 'feedback', label: needsSurvey ? 'Survey & feedback' : 'Feedback', saveLabel: 'Save', done: needsSurvey ? surveyDone : !!suggestions.trim(), optional: true },
+    { id: 'feedback', label: tr('Feedback'), saveLabel: 'Save', done: !!suggestions.trim(), optional: true },
   ];
   const tabIndex = tabs.findIndex((x) => x.id === tab);
   const anyDirty = Object.values(dirty).some(Boolean);
@@ -642,6 +635,24 @@ function AlumniProfileView({ currentUser, onUpdateProfile, onSaved, gate, onDisc
               </button>
             </div>
           )}
+          {/* Required surveys: outside the locked form, so Answer now works in view mode too */}
+              {tab === 'feedback' && needsSurvey && (
+                <Group title={tr('Surveys to answer')}>
+                  <div className="space-y-2">
+                    {requiredPending.map((sv) => (
+                      <div key={sv.id} className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 dark:bg-amber-500/10 px-4 py-3">
+                        <p className="text-sm sm:mr-auto">
+                          <span className="font-semibold">{sv.title}</span>
+                          <span className="block text-xs text-muted-foreground">{t('Required survey for your program')}</span>
+                        </p>
+                        <button type="button" onClick={() => onOpenSurvey?.(sv.id)} className="px-4 py-2 rounded-xl text-sm font-semibold bg-primary text-primary-foreground">
+                          {t('Answer now')}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </Group>
+              )}
           <fieldset disabled={!isEditing} className="space-y-6 min-w-0 border-0 p-0 m-0">
           {/* PERSONAL */}
           {tab === 'personal' && (
@@ -855,18 +866,13 @@ function AlumniProfileView({ currentUser, onUpdateProfile, onSaved, gate, onDisc
           {/* FEEDBACK */}
           {tab === 'feedback' && (
             <>
-              {needsSurvey && (
-                <Group title={tr("Survey")}>
-                  <PeoSurveyForm answers={survey} onChange={setSurvey} completedAt={record?.peoSurvey?.completedAt} />
-                </Group>
-              )}
               <Group title={tr("Suggestions")}>
                 <p className="text-sm text-muted-foreground mb-3">
                   {t('Your suggestions go to the Alumni Affairs Office and your program chair. They use them to improve the programs, services for alumni, and this tracer study. Earlier feedback is kept, so writing new feedback does not erase the old.')}
                 </p>
                 {needsSurvey && !surveyDone && (
                   <p className="text-sm rounded-lg bg-amber-50 text-amber-900 border border-amber-200 px-3 py-2 mb-3">
-                    {t('Answer all the survey questions above first. The suggestions box opens when the survey is complete.')}
+                    {t('Answer the required survey above first. The suggestions box opens when it is submitted.')}
                   </p>
                 )}
                 <Field label={tr("Suggestions & feedback")}>
