@@ -55,8 +55,6 @@ export function Analytics({ userRole }: AnalyticsProps) {
   const [metric, setMetric] = useState<Metric>('rate');
   const [showTable, setShowTable] = useState(false);
   const [chartHover, setChartHover] = useState(false);
-  // Chart view: by the year each status was reported (default), or by graduation year (current status)
-  const [view, setView] = useState<'updates' | 'graduation'>('updates');
   const [reports, setReports] = useState<StatusReport[]>([]);
   useEffect(() => {
     (async () => {
@@ -124,28 +122,7 @@ export function Analytics({ userRole }: AnalyticsProps) {
     return out;
   }, [reports, filtered, visiblePrograms.map((p) => p.code).join(','), metric]);
 
-  // Line chart "By graduation year": x = year graduated, current status
-  const gradData = useMemo(() => {
-    return years.map((y) => {
-      const row: Record<string, number | string | null> = { year: y };
-      for (const p of visiblePrograms) {
-        const all = records.filter((r) => r.course === p.code && r.yearGraduated === y);
-        if (metric === 'untracked') {
-          row[p.code] = all.length ? all.filter((r) => !isTracked(r)).length : null;
-          continue;
-        }
-        const rs = all.filter(isTracked);
-        if (!rs.length) {
-          row[p.code] = null;
-          continue;
-        }
-        const e = rs.filter(isEmployed).length;
-        row[p.code] = metric === 'rate' ? Number(percent(e, rs.length)) : metric === 'employed' ? e : rs.length - e;
-      }
-      return row;
-    });
-  }, [records, years.join(','), visiblePrograms.map((p) => p.code).join(','), metric]);
-  const chartData = view === 'updates' ? updateData : gradData;
+  const chartData = updateData;
   const programsWithData = visiblePrograms.filter((p) => chartData.some((d) => d[p.code] != null));
 
   // Program comparison (government vs private)
@@ -240,11 +217,9 @@ export function Analytics({ userRole }: AnalyticsProps) {
         {/* Header: title + chart/table switch, then one labelled toolbar for what the chart shows */}
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
           <div className="min-w-0">
-            <h3 className="font-semibold">{view === 'updates' ? tr('Employment by year') : tr('Program comparison by graduation year')}</h3>
+            <h3 className="font-semibold">{tr('Employment by year')}</h3>
             <p className="text-xs text-muted-foreground mt-0.5 max-w-2xl">
-              {view === 'updates'
-                ? tr('Each year counts only the graduates who updated their record that year. Imported graduate lists count for the graduation year.')
-                : tr('Each line is one program. Graduates are counted in their graduation year, with their current status.')}
+              {tr('Each year counts only the graduates who updated their record that year. Imported graduate lists count for the graduation year.')}
               {year !== 'all' && ` ${tr('Class of {year} only.', { year })}`}
             </p>
           </div>
@@ -262,21 +237,13 @@ export function Analytics({ userRole }: AnalyticsProps) {
           </div>
         </div>
 
-        {/* Two plain choices, read like a sentence */}
-        <div className="mt-4 mb-5 grid grid-cols-1 sm:grid-cols-2 gap-3 sm:max-w-2xl">
-          <label className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-muted-foreground">{tr('Count each graduate in')}</span>
-            <select value={view} onChange={(e) => setView(e.target.value as typeof view)} className="filter-select w-full">
-              <option value="updates">{tr('The year they updated their record')}</option>
-              <option value="graduation">{tr('The year they graduated')}</option>
-            </select>
-          </label>
+        <div className="mt-4 mb-5 grid grid-cols-1 gap-3 sm:max-w-xs">
           <label className="flex flex-col gap-1">
             <span className="text-xs font-medium text-muted-foreground">{tr('Show')}</span>
             <select value={metric} onChange={(e) => setMetric(e.target.value as Metric)} className="filter-select w-full">
               {METRICS.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {tr(m.id === 'untracked' && view === 'updates' ? 'No update that year (count)' : m.label)}
+                  {tr(m.id === 'untracked' ? 'No update that year (count)' : m.label)}
                 </option>
               ))}
             </select>
@@ -302,7 +269,7 @@ export function Analytics({ userRole }: AnalyticsProps) {
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-muted-foreground">
-                  <th className="py-2 pr-4 font-medium">{view === 'updates' ? tr('Year') : tr('Year graduated')}</th>
+                  <th className="py-2 pr-4 font-medium">{tr('Year')}</th>
                   {programsWithData.map((p) => (
                     <th key={p.code} className="py-2 px-3 font-medium text-right">{p.code}</th>
                   ))}
