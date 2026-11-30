@@ -43,6 +43,10 @@ interface BatchTotal {
   graduated: number | null;
 }
 
+const SEG = 'px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ';
+const SEG_ON = 'bg-card text-foreground shadow-sm';
+const SEG_OFF = 'text-muted-foreground hover:text-foreground';
+
 export function Analytics({ userRole }: AnalyticsProps) {
   const scope = courseScopeForRole(userRole);
   const { records, loading, error } = useAlumniRecords();
@@ -233,52 +237,57 @@ export function Analytics({ userRole }: AnalyticsProps) {
 
       {/* Line chart */}
       <div className="bg-card rounded-2xl p-5 sm:p-6 shadow-sm">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-5">
-          <div>
+        {/* Header: title + chart/table switch, then one labelled toolbar for what the chart shows */}
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+          <div className="min-w-0">
             <h3 className="font-semibold">{view === 'updates' ? tr('Employment by year') : tr('Program comparison by graduation year')}</h3>
-            <p className="text-xs text-muted-foreground mt-0.5">
+            <p className="text-xs text-muted-foreground mt-0.5 max-w-2xl">
               {view === 'updates'
                 ? tr('Each year counts only the graduates who updated their record that year. Imported graduate lists count for the graduation year.')
                 : tr('Each line is one program. Graduates are counted in their graduation year, with their current status.')}
               {year !== 'all' && ` ${tr('Class of {year} only.', { year })}`}
             </p>
           </div>
+          <div className="inline-flex shrink-0 self-start rounded-lg bg-muted p-1" role="group" aria-label={tr('Chart view')}>
+            {([false, true] as const).map((tbl) => (
+              <button
+                key={String(tbl)}
+                onClick={() => setShowTable(tbl)}
+                aria-pressed={showTable === tbl}
+                className={SEG + (showTable === tbl ? SEG_ON : SEG_OFF) + ' inline-flex items-center gap-1.5'}
+              >
+                {tbl ? <Table2 size={14} /> : <LineIcon size={14} />} {tbl ? tr('Table') : tr('Chart')}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="mt-4 mb-5 flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-6 rounded-xl border border-border bg-muted/30 p-3">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-lg bg-muted p-1" role="group" aria-label={tr('Chart view')}>
+            <span className="text-xs font-medium text-muted-foreground w-12 shrink-0">{tr('View')}</span>
+            <div className="inline-flex flex-wrap rounded-lg bg-muted p-1" role="group" aria-label={tr('View')}>
               {(
                 [
                   ['updates', 'By year of update'],
                   ['graduation', 'By graduation year'],
                 ] as const
               ).map(([id, label]) => (
-                <button
-                  key={id}
-                  onClick={() => setView(id)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${view === id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
-                >
+                <button key={id} onClick={() => setView(id)} aria-pressed={view === id} className={SEG + (view === id ? SEG_ON : SEG_OFF)}>
                   {tr(label)}
                 </button>
               ))}
             </div>
-            <div className="inline-flex rounded-lg bg-muted p-1">
+          </div>
+          <div className="hidden lg:block w-px self-stretch bg-border" aria-hidden />
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-muted-foreground w-12 shrink-0">{tr('Show')}</span>
+            <div className="inline-flex flex-wrap rounded-lg bg-muted p-1" role="group" aria-label={tr('Show')}>
               {METRICS.map((m) => (
-                <button
-                  key={m.id}
-                  onClick={() => setMetric(m.id)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                    metric === m.id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
+                <button key={m.id} onClick={() => setMetric(m.id)} aria-pressed={metric === m.id} className={SEG + (metric === m.id ? SEG_ON : SEG_OFF)}>
                   {tr(m.id === 'untracked' && view === 'updates' ? 'No update that year (count)' : m.label)}
                 </button>
               ))}
             </div>
-            <button
-              onClick={() => setShowTable((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:bg-muted"
-            >
-              {showTable ? <LineIcon size={14} /> : <Table2 size={14} />} {showTable ? tr('Chart') : tr('Table')}
-            </button>
           </div>
         </div>
 
