@@ -235,8 +235,8 @@ export function Analytics({ userRole }: AnalyticsProps) {
 
       {/* Line chart */}
       <div className="bg-card rounded-2xl p-5 sm:p-6 shadow-sm">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-5">
-          <div>
+        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3 mb-5">
+          <div className="flex-1 min-w-0">
             <h3 className="font-semibold">{view === 'updates' ? tr('Employment by year') : tr('Program comparison by graduation year')}</h3>
             <p className="text-xs text-muted-foreground mt-0.5">
               {view === 'updates'
@@ -245,7 +245,9 @@ export function Analytics({ userRole }: AnalyticsProps) {
               {year !== 'all' && ` ${tr('Class of {year} only.', { year })}`}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Fixed spot and fixed sizes, so nothing jumps when a button is pressed */}
+          <div className="flex flex-col items-start lg:items-end gap-2 shrink-0">
+            <div className="flex items-center gap-2">
             <div className="inline-flex rounded-lg bg-muted p-1" role="group" aria-label={tr('Chart view')}>
               {(
                 [
@@ -262,7 +264,15 @@ export function Analytics({ userRole }: AnalyticsProps) {
                 </button>
               ))}
             </div>
-            <div className="inline-flex rounded-lg bg-muted p-1">
+            <button
+              onClick={() => setShowTable((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-muted-foreground bg-muted hover:text-foreground"
+            >
+              {showTable ? <LineIcon size={14} /> : <Table2 size={14} />}
+              <SameWidth labels={[tr('Chart'), tr('Table')]} show={showTable ? tr('Chart') : tr('Table')} />
+            </button>
+            </div>
+            <div className="inline-flex flex-wrap rounded-lg bg-muted p-1">
               {METRICS.map((m) => (
                 <button
                   key={m.id}
@@ -271,16 +281,17 @@ export function Analytics({ userRole }: AnalyticsProps) {
                     metric === m.id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
-                  {tr(m.id === 'untracked' && view === 'updates' ? 'No update that year (count)' : m.label)}
+                  {m.id === 'untracked' ? (
+                    <SameWidth
+                      labels={[tr('No update that year (count)'), tr(m.label)]}
+                      show={tr(view === 'updates' ? 'No update that year (count)' : m.label)}
+                    />
+                  ) : (
+                    tr(m.label)
+                  )}
                 </button>
               ))}
             </div>
-            <button
-              onClick={() => setShowTable((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:bg-muted"
-            >
-              {showTable ? <LineIcon size={14} /> : <Table2 size={14} />} {showTable ? tr('Chart') : tr('Table')}
-            </button>
           </div>
         </div>
 
@@ -424,6 +435,19 @@ export function Analytics({ userRole }: AnalyticsProps) {
 
       <ReminderPanel scope={scope} records={records} />
     </div>
+  );
+}
+
+/** Shows one label but always takes the width of the longest, so a button never changes size. */
+function SameWidth({ labels, show }: { labels: string[]; show: string }) {
+  return (
+    <span className="inline-grid text-center">
+      {labels.map((l) => (
+        <span key={l} className={`col-start-1 row-start-1 ${l === show ? '' : 'invisible'}`} aria-hidden={l !== show}>
+          {l}
+        </span>
+      ))}
+    </span>
   );
 }
 

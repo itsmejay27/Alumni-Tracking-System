@@ -1,7 +1,8 @@
 -- Employment status by the YEAR IT WAS REPORTED (Analytics: "By year of update").
 -- One row per graduate per calendar year: the last status reported that year.
 --   graduate  the graduate saved their own record that year
---   staff     staff changed the graduate's status that year
+--   (staff edits do NOT count: only the graduate's own update says what happened that year,
+--    so the chart matches Alumni responses)
 --   import    a graduate list was imported; it counts for the graduation year
 -- A year with no row for a graduate means "no update that year".
 
@@ -63,8 +64,6 @@ begin
     src := 'graduate';
   elsif (new.data->>'importedFrom') is distinct from (old.data->>'importedFrom') then
     src := 'import';
-  elsif st is distinct from (old.data->>'status') or (new.data->>'employerType') is distinct from (old.data->>'employerType') then
-    src := 'staff';
   else
     return new;
   end if;
@@ -102,12 +101,11 @@ begin
     loop
       newd := case when h.next_at is null then rec.data else h.next_data end;
       is_grad := h.changed_by is not null and h.changed_by = rec.user_id;
-      if newd->>'status' = any (tracked)
-         and (is_grad or (newd->>'status') is distinct from (h.old_data->>'status')) then
+      if newd->>'status' = any (tracked) and is_grad then
         perform public.put_status_report(rec.id, rec.course,
           extract(year from h.changed_at at time zone 'Asia/Manila')::int, newd->>'status',
           case when newd->>'status' = 'Unemployed' then null else newd->>'employerType' end,
-          case when is_grad then 'graduate' else 'staff' end, h.changed_at);
+          'graduate', h.changed_at);
       end if;
     end loop;
     -- A graduate's own last save (in case it is older than the history)
@@ -119,3 +117,6 @@ begin
     end if;
   end loop;
 end $$;
+
+-- Staff edits are not yearly updates (see top): remove any recorded earlier
+delete from public.status_reports where source = 'staff';
