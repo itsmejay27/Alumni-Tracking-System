@@ -10,6 +10,7 @@ import { confirmDialog } from '../ConfirmDialog';
 import { LoadingState, ErrorState } from '../DataState';
 import { Survey, SurveyDefinition, TEMPLATES, cloneDefinition, fetchResponseCounts, fetchSurveys, isOpenNow, surveyProblems } from '@/lib/surveys';
 import { SurveyEditor } from './SurveyEditor';
+import { Pagination, usePaged } from '../Pagination';
 import { SurveyResultsView } from './SurveyResultsView';
 
 const STATUS_STYLE: Record<Survey['status'], string> = {
@@ -30,7 +31,15 @@ export function SurveysAdmin({ userRole }: { userRole: string }) {
   const [error, setError] = useState('');
   const [view, setView] = useState<{ mode: 'list' } | { mode: 'edit' | 'results'; id: string }>({ mode: 'list' });
   const [creating, setCreating] = useState(false);
-  const [showArchived, setShowArchived] = useState(false);
+  // List filters and pages (9 surveys per page)
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'active' | Survey['status']>('active');
+  const list = (surveys || []).filter(
+    (s) =>
+      (statusFilter === 'active' ? s.status !== 'archived' : s.status === statusFilter) &&
+      (!search.trim() || s.title.toLowerCase().includes(search.trim().toLowerCase()))
+  );
+  const paged = usePaged(list, 9);
 
   const load = useCallback(async () => {
     try {
@@ -128,8 +137,7 @@ export function SurveysAdmin({ userRole }: { userRole: string }) {
     );
   if (view.mode === 'results' && current) return <SurveyResultsView survey={current} onBack={() => setView({ mode: 'list' })} />;
 
-  const list = surveys.filter((s) => showArchived || s.status !== 'archived');
-  const archivedCount = surveys.filter((s) => s.status === 'archived').length;
+  const countOf = (st: Survey['status']) => surveys.filter((s) => s.status === st).length;
 
   return (
     <div className="space-y-6">
@@ -145,9 +153,30 @@ export function SurveysAdmin({ userRole }: { userRole: string }) {
         </button>
       </div>
 
-      {list.length === 0 && <div className="bg-card rounded-2xl p-8 text-center text-sm text-muted-foreground shadow-sm">{t('No surveys yet. Press New survey to make one.')}</div>}
-      <div className="grid gap-4 lg:grid-cols-2">
-        {list.map((s) => {
+      <div className="flex flex-wrap items-center gap-3">
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder={t('Search surveys...')}
+          className="flex-1 min-w-[12rem] max-w-md px-3 py-2 rounded-lg bg-input-background border border-border text-sm"
+          aria-label={t('Search surveys...')}
+        />
+        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)} className="filter-select" aria-label={t('Status')}>
+          <option value="active">{t('All (not archived)')}</option>
+          <option value="open">{t('Open')} ({countOf('open')})</option>
+          <option value="draft">{t('Draft')} ({countOf('draft')})</option>
+          <option value="closed">{t('Closed')} ({countOf('closed')})</option>
+          <option value="archived">{t('Archived')} ({countOf('archived')})</option>
+        </select>
+      </div>
+
+      {list.length === 0 && (
+        <div className="bg-card rounded-2xl p-8 text-center text-sm text-muted-foreground shadow-sm">
+          {surveys.length === 0 ? t('No surveys yet. Press New survey to make one.') : t('No surveys match this search or filter.')}
+        </div>
+      )}
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {paged.pageItems.map((s) => {
           const c = counts[s.id] || { submitted: 0, started: 0 };
           const manage = canManage(s);
           const live = isOpenNow(s);
@@ -217,11 +246,7 @@ export function SurveysAdmin({ userRole }: { userRole: string }) {
           );
         })}
       </div>
-      {archivedCount > 0 && (
-        <button onClick={() => setShowArchived((v) => !v)} className="text-sm text-primary hover:underline">
-          {showArchived ? t('Hide archived surveys') : t('Show archived surveys ({n})', { n: archivedCount })}
-        </button>
-      )}
+      {list.length > 0 && <Pagination {...paged} label="surveys" />}
 
       {creating && <NewSurvey surveys={surveys} onCancel={() => setCreating(false)} onCreate={create} />}
     </div>

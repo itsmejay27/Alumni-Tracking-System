@@ -4,7 +4,7 @@ import { tr } from '@/lib/preferences';
 import { RequiredLabel } from './RequiredMark';
 import { useT } from '@/lib/preferences';
 import { mdy, todayIso, serviceLength, formatMonths } from '@/lib/dates';
-import { capitalizeWords } from '@/lib/text';
+import { capitalizeWords, facebookProfileUrl } from '@/lib/text';
 import { useMySurveys } from './surveys/MySurveys';
 import {
   Save,
@@ -86,6 +86,7 @@ function AlumniProfileView({ currentUser, onUpdateProfile, onSaved, gate, onDisc
   const [civilStatus, setCivilStatus] = useState<CurrentUser['civilStatus']>(currentUser?.civilStatus || '');
   const [mobileNo, setMobileNo] = useState(currentUser?.mobileNo || '');
   const [facebookName, setFacebookName] = useState(currentUser?.facebookName || '');
+  const [facebookLink, setFacebookLink] = useState('');
   const [twitter, setTwitter] = useState('');
   const [otherSocialNetwork, setOtherSocialNetwork] = useState('');
   const [otherSocialId, setOtherSocialId] = useState('');
@@ -128,6 +129,7 @@ function AlumniProfileView({ currentUser, onUpdateProfile, onSaved, gate, onDisc
         if (rec.civilStatus) setCivilStatus(rec.civilStatus);
         setMobileNo((v) => v || rec.mobileNo);
         setFacebookName((v) => v || rec.facebookName);
+        setFacebookLink((v) => v || rec.facebookLink || '');
         setTwitter(rec.twitter || '');
         setOtherSocialNetwork(rec.otherSocialNetwork || '');
         setOtherSocialId(rec.otherSocialId || '');
@@ -217,6 +219,7 @@ function AlumniProfileView({ currentUser, onUpdateProfile, onSaved, gate, onDisc
     civilStatus,
     mobileNo: mobileNo.trim(),
     facebookName: facebookName.trim(),
+    facebookLink: facebookLink.trim() ? facebookProfileUrl(facebookLink) || facebookLink.trim() : '',
     twitter: twitter.trim(),
     otherSocialNetwork: otherSocialNetwork.trim(),
     otherSocialId: otherSocialId.trim(),
@@ -290,6 +293,7 @@ function AlumniProfileView({ currentUser, onUpdateProfile, onSaved, gate, onDisc
     if (section === 'personal') {
       if (!givenName.trim() || !lastName.trim()) return 'First and last name are required';
       if (!isValidMobile(mobileNo)) return 'Enter an 11-digit mobile number starting with 09';
+      if (facebookLink.trim() && !facebookProfileUrl(facebookLink)) return 'Enter the link to your Facebook profile (for example https://www.facebook.com/your.name)';
       if (!fatherName.trim() || !motherName.trim()) return "Enter your father's and mother's names";
       for (const [label, v] of [["Father's", fatherContact], ["Mother's", motherContact]] as const) {
         if (!isValidMobile(v)) return `${label} contact number must be 11 digits starting with 09`;
@@ -315,7 +319,7 @@ function AlumniProfileView({ currentUser, onUpdateProfile, onSaved, gate, onDisc
   // ---- Unsaved answers survive a page refresh (kept on this device until saved) ----
   const draftKey = currentUser ? `omsu-profile-draft:${currentUser.id}` : '';
   const draftState = {
-    givenName, middleName, lastName, sex, dateOfBirth, civilStatus, mobileNo, facebookName, twitter,
+    givenName, middleName, lastName, sex, dateOfBirth, civilStatus, mobileNo, facebookName, facebookLink, twitter,
     otherSocialNetwork, otherSocialId, presentAddress, permanentAddress, fatherName, fatherContact,
     motherName, motherContact, course, campus, yearGraduated, status, history, suggestions, isPublic, otherDegrees,
   };
@@ -335,6 +339,7 @@ function AlumniProfileView({ currentUser, onUpdateProfile, onSaved, gate, onDisc
         if (v.civilStatus) setCivilStatus(v.civilStatus);
         if ('mobileNo' in v) setMobileNo(v.mobileNo);
         if ('facebookName' in v) setFacebookName(v.facebookName);
+        if ('facebookLink' in v) setFacebookLink(v.facebookLink);
         if ('twitter' in v) setTwitter(v.twitter);
         if ('otherSocialNetwork' in v) setOtherSocialNetwork(v.otherSocialNetwork);
         if ('otherSocialId' in v) setOtherSocialId(v.otherSocialId);
@@ -706,6 +711,10 @@ function AlumniProfileView({ currentUser, onUpdateProfile, onSaved, gate, onDisc
               <Group title={tr("Social media")}>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <Field label={tr("Facebook name")}><input value={facebookName} onChange={(e) => setFacebookName(e.target.value)} className={input} /></Field>
+                  <Field label={tr("Facebook profile link")}>
+                    <input value={facebookLink} onChange={(e) => setFacebookLink(e.target.value)} className={input} placeholder="https://www.facebook.com/your.name" inputMode="url" />
+                    <span className="block text-xs text-muted-foreground mt-1">{tr("Open your Facebook profile, copy the address from the browser (or Share > Copy link in the app) and paste it here so staff can find the right person.")}</span>
+                  </Field>
                   <Field label={tr("Twitter / X")}><input value={twitter} onChange={(e) => setTwitter(e.target.value)} className={input} placeholder={tr("@username")} /></Field>
                   <Field label={tr("Other social network")}><input value={otherSocialNetwork} onChange={(e) => setOtherSocialNetwork(e.target.value)} className={input} placeholder={t('e.g. Instagram, LinkedIn')} /></Field>
                   <Field label={tr("Other social network ID")}><input value={otherSocialId} onChange={(e) => setOtherSocialId(e.target.value)} className={input} placeholder={t('Username or link')} /></Field>

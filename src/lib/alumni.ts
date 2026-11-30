@@ -43,6 +43,8 @@ export interface AlumniRecord {
   civilStatus: '' | 'Single' | 'Married' | 'Separated' | 'Widowed';
   mobileNo: string;
   facebookName: string;
+  /** Link to the graduate's Facebook profile (opens the exact profile; a name can only be searched) */
+  facebookLink?: string;
   twitter?: string;
   otherSocialNetwork?: string;
   otherSocialId?: string;

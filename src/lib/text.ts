@@ -12,25 +12,25 @@ export function capitalizeWords(value: string, keepCase = false): string {
 }
 
 /**
- * Link for a Facebook name as alumni typed it: a profile link stays a link, a username
- * opens that profile, and a plain name opens a Facebook people search for it.
- * Always https://www.facebook.com, so a typed value can never point elsewhere.
+ * The exact Facebook profile address from a pasted Facebook link, or null when the text is not a
+ * Facebook link (a name can't be turned into a profile). Accepts facebook.com, m./web./mbasic.,
+ * fb.com and fb.me links: usernames, profile.php?id=…, people/…/id and share/… links.
  */
-export function facebookUrl(value: string | null | undefined): string | null {
+export function facebookProfileUrl(value: string | null | undefined): string | null {
   const v = (value || '').trim();
-  if (!v) return null;
-  const link = v.match(/^(?:https?:\/\/)?(?:www\.|m\.|web\.)?(?:facebook|fb)\.com\/(.+)$/i);
-  if (link) {
-    const path = link[1].split(/[?#]/)[0].replace(/\/+$/, '');
-    if (/^profile\.php$/i.test(path)) {
-      const id = v.match(/[?&]id=(\d+)/);
-      return id ? `https://www.facebook.com/profile.php?id=${id[1]}` : null;
-    }
-    return /^[A-Za-z0-9.\-_/]+$/.test(path) ? `https://www.facebook.com/${path}` : null;
+  const link = v.match(/^(?:https?:\/\/)?(?:www\.|m\.|web\.|mbasic\.|touch\.)?(?:facebook\.com|fb\.com|fb\.me)\/(.+)$/i);
+  if (!link) return null;
+  const path = link[1].split(/[?#]/)[0].replace(/\/+$/, '');
+  if (/^profile\.php$/i.test(path)) {
+    const id = v.match(/[?&]id=(\d+)/);
+    return id ? `https://www.facebook.com/profile.php?id=${id[1]}` : null;
   }
-  if (/^@?[A-Za-z0-9.]{5,50}$/.test(v) && !/\s/.test(v)) return `https://www.facebook.com/${v.replace(/^@/, '')}`;
-  return `https://www.facebook.com/search/people/?q=${encodeURIComponent(v)}`;
+  if (!path || /^(login|search|groups|pages|watch|marketplace|photo\.php|events)(\/|$)/i.test(path)) return null;
+  return /^[A-Za-z0-9.\-_/%]+$/.test(path) ? `https://www.facebook.com/${path}` : null;
 }
+
+/** A Facebook people search for a name (needs a Facebook login and may show several people). */
+export const facebookSearchUrl = (name: string) => `https://www.facebook.com/search/people/?q=${encodeURIComponent(name.trim())}`;
 
 export type FeedbackTone = 'Negative' | 'Positive' | 'Neutral';
 

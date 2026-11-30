@@ -4,7 +4,7 @@ import { tr } from '@/lib/preferences';
 import { LoadingState, ErrorState } from './DataState';
 import { supabase } from '@/lib/supabase';
 import { mdy } from '@/lib/dates';
-import { facebookUrl, capitalizeWords, feedbackTone, FeedbackTone, plural } from '@/lib/text';
+import { facebookProfileUrl, facebookSearchUrl, capitalizeWords, feedbackTone, FeedbackTone, plural } from '@/lib/text';
 import { programName, PROGRAMS } from '@/lib/programs';
 import { toast } from 'sonner';
 import { confirmDialog } from './ConfirmDialog';
@@ -599,17 +599,7 @@ export function AlumniRecords({ userRole }: AlumniRecordsProps) {
                   >
                     <Mail size={12} /> {tr("Contact Email")}
                   </a>
-                  {r.facebookName && (
-                    <a
-                      href={facebookUrl(r.facebookName) || undefined}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-primary hover:underline flex items-center gap-1.5"
-                      title={tr("Open on Facebook")}
-                    >
-                      <Facebook size={12} /> {r.facebookName}
-                    </a>
-                  )}
+                  <FacebookLink name={r.facebookName} link={r.facebookLink} className="text-primary hover:underline flex items-center gap-1.5" iconSize={12} />
                   <span className="text-muted-foreground ml-auto">Last updated: {r.lastUpdated}</span>
                 </div>
               </div>
@@ -761,13 +751,13 @@ function RecordDetailModal({
               <div>
                 <p className="text-xs text-muted-foreground font-semibold">{tr("Facebook Profile")}</p>
                 <div className="flex items-center gap-1 text-blue-600 font-bold mt-0.5 break-all">
-                  <Facebook size={14} className="shrink-0" />
-                  {record.facebookName ? (
-                    <a href={facebookUrl(record.facebookName) || undefined} target="_blank" rel="noopener noreferrer" className="hover:underline" title={tr("Open on Facebook")}>
-                      {record.facebookName}
-                    </a>
+                  {record.facebookName || record.facebookLink ? (
+                    <FacebookLink name={record.facebookName} link={record.facebookLink} className="hover:underline inline-flex items-center gap-1" iconSize={14} />
                   ) : (
-                    <span className="text-muted-foreground font-normal">{tr("Not given")}</span>
+                    <>
+                      <Facebook size={14} className="shrink-0" />
+                      <span className="text-muted-foreground font-normal">{tr("Not given")}</span>
+                    </>
                   )}
                 </div>
               </div>
@@ -1280,5 +1270,26 @@ function EditRecord({ record, allRecords, onClose, onSaved }: { record: AlumniRe
         </div>
       </form>
     </div>
+  );
+}
+
+/**
+ * A graduate's Facebook: opens the exact profile when a profile link is on file (or the name field
+ * holds a link); otherwise it is clearly a Facebook search for the name (several people may match).
+ */
+function FacebookLink({ name, link, className, iconSize }: { name?: string; link?: string; className: string; iconSize: number }) {
+  const profile = facebookProfileUrl(link) || facebookProfileUrl(name);
+  const label = (name && !facebookProfileUrl(name) ? name : '') || tr('Facebook profile');
+  if (profile)
+    return (
+      <a href={profile} target="_blank" rel="noopener noreferrer" className={className} title={tr('Open Facebook profile')}>
+        <Facebook size={iconSize} className="shrink-0" /> {label}
+      </a>
+    );
+  if (!name?.trim()) return null;
+  return (
+    <a href={facebookSearchUrl(name)} target="_blank" rel="noopener noreferrer" className={className} title={tr('Search for this name on Facebook (several people may have the same name)')}>
+      <Facebook size={iconSize} className="shrink-0" /> {name} <span className="text-xs font-normal text-muted-foreground">({tr('search')})</span>
+    </a>
   );
 }
