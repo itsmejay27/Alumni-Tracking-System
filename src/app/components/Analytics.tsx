@@ -114,6 +114,7 @@ export function Analytics({ userRole }: AnalyticsProps) {
         }
         const e = rs.filter((x) => x.status !== 'Unemployed').length;
         row[p.code] = metric === 'rate' ? Number(percent(e, rs.length)) : metric === 'employed' ? e : rs.length - e;
+        row[`${p.code}__of`] = `${e}/${rs.length}`;
       }
       out.push(row);
     }
@@ -137,6 +138,7 @@ export function Analytics({ userRole }: AnalyticsProps) {
         }
         const e = rs.filter(isEmployed).length;
         row[p.code] = metric === 'rate' ? Number(percent(e, rs.length)) : metric === 'employed' ? e : rs.length - e;
+        row[`${p.code}__of`] = `${e}/${rs.length}`;
       }
       return row;
     });
@@ -314,6 +316,9 @@ export function Analytics({ userRole }: AnalyticsProps) {
                     {programsWithData.map((p) => (
                       <td key={p.code} className="py-2 px-3 text-right tabular-nums">
                         {d[p.code] == null ? '–' : `${d[p.code]}${metric === 'rate' ? '%' : ''}`}
+                        {d[p.code] != null && metric === 'rate' && d[`${p.code}__of`] && (
+                          <span className="block text-[11px] text-muted-foreground">{ofText(String(d[`${p.code}__of`]))}</span>
+                        )}
                       </td>
                     ))}
                   </tr>
@@ -344,7 +349,7 @@ export function Analytics({ userRole }: AnalyticsProps) {
                 <Tooltip
                   active={chartHover ? undefined : false}
                   cursor={{ stroke: 'var(--muted-foreground)', strokeDasharray: '3 3' }}
-                  content={<ChartTooltip metric={metric} />}
+                  content={<ChartTooltip metric={metric} view={view} />}
                 />
                 {programsWithData.map((p) => (
                   <Line
@@ -357,7 +362,7 @@ export function Analytics({ userRole }: AnalyticsProps) {
                     strokeDasharray={p.dash}
                     dot={{ r: 4, strokeWidth: 2, fill: 'var(--card)' }}
                     activeDot={{ r: 5, strokeWidth: 2, stroke: 'var(--card)' }}
-                    connectNulls
+                    connectNulls={view !== 'updates'}
                     isAnimationActive={false}
                     label={<EndLabel name={p.code} lastIndex={lastIndexOf(chartData, p.code)} />}
                   />
@@ -438,11 +443,17 @@ function EndLabel(props: any) {
   );
 }
 
-function ChartTooltip({ active, payload, label, metric }: any) {
+/** "20/34" -> "20 of 34 employed" */
+function ofText(of: string) {
+  const [e, n] = of.split('/');
+  return tr('{e} of {n} employed', { e, n });
+}
+
+function ChartTooltip({ active, payload, label, metric, view }: any) {
   if (!active || !payload?.length) return null;
   return (
     <div className="rounded-xl bg-card shadow-lg border border-border px-3 py-2 text-xs">
-      <p className="font-semibold mb-1">{tr('Class of {year}', { year: label })}</p>
+      <p className="font-semibold mb-1">{view === 'updates' ? label : tr('Class of {year}', { year: label })}</p>
       {payload
         .filter((p: any) => p.value != null)
         .sort((a: any, b: any) => b.value - a.value)
@@ -454,6 +465,9 @@ function ChartTooltip({ active, payload, label, metric }: any) {
               {p.value}
               {metric === 'rate' ? '%' : ''}
             </span>
+            {metric === 'rate' && p.payload?.[`${p.dataKey}__of`] && (
+              <span className="text-muted-foreground tabular-nums">({ofText(p.payload[`${p.dataKey}__of`])})</span>
+            )}
           </p>
         ))}
     </div>
