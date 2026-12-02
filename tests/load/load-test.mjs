@@ -49,7 +49,9 @@ if (!js || !css) {
   process.exit(1);
 }
 
-// 2. Check this computer's download speed (one download of the JavaScript file)
+// 2. Check this computer's download speed: the second download of the JavaScript file, so the
+//    time to open the connection is not counted
+await get(TARGET + js);
 const t0 = performance.now();
 const probe = await get(TARGET + js);
 const probeSec = (performance.now() - t0) / 1000;
