@@ -7,7 +7,6 @@ afterEach(() => {
   localStorage.clear();
 });
 
-// jsdom lacks these browser APIs used by recharts / layout code
 class RO { observe() {} unobserve() {} disconnect() {} }
 (globalThis as any).ResizeObserver = RO;
 window.scrollTo = vi.fn() as any;
@@ -16,7 +15,7 @@ window.matchMedia = window.matchMedia || ((q: string) => ({
   addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return false; },
 })) as any;
 
-// Hide React's harmless "not wrapped in act(...)" timing warnings (from toast pop-ups) to keep output readable
+// Hide React's harmless "not wrapped in act(...)" timing warnings to keep the output readable
 const origError = console.error;
 console.error = (...args: any[]) => {
   if (typeof args[0] === 'string' && args[0].includes('not wrapped in act(')) return;

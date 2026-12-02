@@ -1,62 +1,55 @@
-# Testing Guide
+# Testing Guide (live system: OMSU Alumni Track)
 
-All commands run from **Command Prompt** (or PowerShell) inside the project folder.
+Run every command in **Command Prompt** inside the project folder.
 
 ## One-time setup
 ```
 npm install
 npx playwright install
 ```
-(`npx playwright install` downloads Chromium, Firefox and WebKit/Safari for the compatibility test.)
 
-## 1. Unit tests
-```
-npm test
-```
-142 tests in `tests/unit/` covering every page: login and roles, every menu page for admin and alumni,
-mobile menu and sidebar, Tracer Survey form, Alumni Records filters/search/details popup/CSV export,
-analytics numbers (employment and tracked rate per course and batch), announcements (post, delete, course visibility),
-Job Board (filters, show more, post form), Settings (validation, picture upload), Home, Contact,
-College Officials, and data integrity.
-Use `npm run test:watch` to re-run automatically while you edit code.
+## 1. Unit tests: `npm test`
+180 tests in `tests/unit/` run against the live system's own code on your computer. The database is
+replaced by a stand-in (`tests/mocks/supabase.ts`), so no real data is read or changed.
 
-## 2. Load test
-```
-npm run test:load
-```
-Builds the app, serves the production build and sends 100 concurrent connections for 20s to each route.
-It passes if there are 0 errors and p99 latency is under 2000 ms. To change the load in Command Prompt:
-```
-set CONNECTIONS=500
-set DURATION=30
-npm run test:load
-```
-(PowerShell: `$env:CONNECTIONS=500; $env:DURATION=30; npm run test:load`)
+| File | What it checks |
+|---|---|
+| `LoginPage.test.tsx` | Sign-in, 3-wrong-password lockout messages, deactivated accounts, unverified email, sign-up only for graduates whose name/birthday/sex match, weak/mismatched passwords, terms, email code, forgot password |
+| `lib-importParser.test.ts` | Importing Excel/CSV and the official tracer sheet: headers, names, birthdays typed many ways, mobile numbers, programs, MALE/FEMALE sections, totals skipped |
+| `lib-alumni.test.ts` | Current job, employment status, required profile fields (incl. proof of employment), saving and changing records |
+| `lib-surveys.test.ts` | Survey builder, show-if logic, required answers, templates, BSIT PEO survey |
+| `lib-text.test.ts` | Name formatting, Facebook links, feedback sorting (English/Filipino), percentages |
+| `lib-dates-money.test.ts` | Dates, length of service, salary in pesos |
+| `lib-programs-errors.test.ts` | Programs, roles, password strength, error messages |
+| `Inputs.test.tsx` | Mobile number field, password strength meter |
 
-## 3. Compatibility test
+## 2. Load test: `npm run test:load`
+Runs against **https://omsualumnitrack.site**. Simulates 100 users browsing at the same time for
+60 seconds; each user opens a page like a browser (page + JavaScript + CSS), waits 1 second, and
+repeats. Passes when there are no errors and 99% of requests are answered in under 2 seconds.
+
+Change the load: `set USERS=50&& set DURATION=30&& npm run test:load`
+
+Do **not** turn this into a flood from one computer (thousands of requests per second): Vercel's
+firewall treats that as an attack and answers "403 Forbidden", which may also block your own
+computer from the site for a while. One run downloads about 1 GB from Vercel.
+
+## 3. Compatibility test: `npm run test:compat`
+Runs against **https://omsualumnitrack.site** in Chromium (Chrome, Edge), Firefox and WebKit
+(Safari) on 6 screen sizes (18 combinations). Checks the landing page, FAQ, Terms of Use and
+Privacy Policy pop-ups, the sign-in panel (empty-field check, show password, forgot password),
+the sign-up panel (all fields, password strength) and a direct link to an inner page: no script
+errors and no sideways scrolling. Nothing is submitted to the server.
+
+Optional, also sign in and open every menu page with a **test** account:
 ```
+set TEST_EMAIL=your-test-account@example.com
+set TEST_PASSWORD=its-password
 npm run test:compat
 ```
-Opens every admin and alumni page, searches records, opens a record's details, and submits the tracer
-survey in Chromium, Firefox and WebKit (Safari engine) across desktop, laptop, tablet and phone sizes. It checks for JS errors, sideways scrolling and broken charts.
+Make sure the password is correct: three wrong passwords lock the account for 30 minutes.
 
 ## Run everything
 ```
 npm run test:all
 ```
-
-## Bugs found by the tests (all fixed)
-Each fix has a test named **"FIXED: ..."** so the bug cannot come back unnoticed.
-
-| # | Where | Bug | Fix |
-|---|---|---|---|
-| 1 | Login | Admin email with a wrong password logged in as alumni | Admin emails now require their own password |
-| 2 | Tracer Survey | Employment, course and feedback answers were not saved | All answers are saved and shown again when reopened |
-| 3 | CSV export | Commas in company/job names shifted the columns | Values are quoted properly (opens correctly in Excel) |
-| 4 | CSV export | A line break in a company name split a row in two | Line breaks become spaces; file is UTF-8 for names like NUÑEZ |
-| 5 | Announcements | Deleting a new post could delete another notice | Every post gets a unique ID |
-| 6 | Job Board | Posted jobs never appeared in the list | New jobs appear at the top with all details |
-| 7 | Job Board | Alumni could see "Post a Job" | Only admin accounts can post jobs |
-
-The build is also split into smaller files (largest 372 KB instead of 852 KB), so the site loads faster
-and the "chunks larger than 500 kB" warning is gone.

@@ -1,13 +1,18 @@
-// Compatibility test: runs the app in Chromium, Firefox and WebKit (Safari engine)
-// on desktop, tablet and phone screen sizes, and checks the main flows work.
-// First time only:  npx playwright install
-// Then:             npm run build   and   npm run test:compat
+// Compatibility test of the LIVE site (https://omsualumnitrack.site by default).
+// Opens the site in Chromium (Chrome, Edge), Firefox and WebKit (Safari) on six screen sizes and
+// checks that the pages display and work: no script errors, no sideways scrolling, and the main
+// buttons, forms and pop-ups respond. Nothing is submitted to the server, so no data is changed.
+//
+// First time only:   npx playwright install
+// Run:               npm run test:compat
+// Optional: also sign in and open every menu page with a test account (Command Prompt):
+//   set TEST_EMAIL=your-test-account@example.com&& set TEST_PASSWORD=its-password&& npm run test:compat
+//   Use the correct password: three wrong passwords lock the account for 30 minutes.
 const { chromium, firefox, webkit, devices } = require('playwright');
-const { preview } = require('vite');
-const fs = require('fs');
 
-const PORT = 4174;
-const BASE = `http://localhost:${PORT}`;
+const TARGET = (process.env.TARGET || 'https://omsualumnitrack.site').replace(/\/+$/, '');
+const TEST_EMAIL = process.env.TEST_EMAIL || '';
+const TEST_PASSWORD = process.env.TEST_PASSWORD || '';
 
 const viewports = [
   { name: 'Desktop 1920x1080', opts: { viewport: { width: 1920, height: 1080 } } },
@@ -25,83 +30,118 @@ async function checkOverflow(page, step, problems) {
 
 async function runScenario(browserType, vp) {
   const problems = [];
+  const step = (s) => (current = s);
+  let current = 'start';
   const browser = await browserType.launch();
-  // isMobile is not supported in Firefox
   const opts = { ...vp.opts };
-  if (browserType.name() === 'firefox') delete opts.isMobile;
+  if (browserType.name() === 'firefox') delete opts.isMobile; // not supported by Firefox
   const context = await browser.newContext(opts);
   const page = await context.newPage();
-  page.on('pageerror', e => problems.push(`JS error: ${e.message}`));
-  page.on('console', m => { if (m.type() === 'error') problems.push(`console error: ${m.text()}`); });
+  page.on('pageerror', (e) => problems.push(`Script error (${current}): ${e.message}`));
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    const where = m.location()?.url || '';
+    // The Cloudflare bot-check widget is a third-party service, not part of the system
+    if (/challenges\.cloudflare\.com/.test(where) || /challenges\.cloudflare\.com/.test(m.text())) return;
+    problems.push(`Console error (${current}): ${m.text().slice(0, 160)}`);
+  });
 
   try {
-    await page.goto(BASE, { waitUntil: 'networkidle' });
-    await checkOverflow(page, 'Login page', problems);
-
-    // Invalid login shows an error
-    await page.fill('input[type=email]', 'nobody@gmail.com');
-    await page.fill('input[type=password]', 'x');
-    await page.click('button[type=submit]');
-    if (!(await page.getByText(/invalid credentials/i).isVisible())) problems.push('Invalid login error not shown');
-
-    // Admin login -> analytics dashboard
-    await page.fill('input[type=email]', 'admin@omsc.edu.ph');
-    await page.fill('input[type=password]', 'admin123');
-    await page.click('button[type=submit]');
-    await page.getByText('Analytics Dashboard').waitFor({ timeout: 10000 });
-    await page.waitForTimeout(500);
-    await checkOverflow(page, 'Analytics dashboard', problems);
-    if ((await page.locator('svg.recharts-surface').count()) === 0) problems.push('Charts did not render');
-
-    const isMobileLayout = (vp.opts.viewport?.width || 1920) < 768;
-    async function openPage(menu, heading) {
-      if (isMobileLayout) await page.locator('header button').click();
-      await page.getByRole('button', { name: menu, exact: true }).last().click();
-      await page.getByRole('heading', { name: heading }).first().waitFor({ timeout: 10000 });
-      await page.waitForTimeout(200);
-      await checkOverflow(page, `${menu} page`, problems);
+    // 1. Landing page
+    step('landing page');
+    await page.goto(TARGET + '/', { waitUntil: 'networkidle', timeout: 60000 });
+    if ((await page.title()) !== 'OMSU Alumni Track') problems.push(`Unexpected title: ${await page.title()}`);
+    await page.getByRole('heading', { name: /Where has your OMSU degree taken you/i }).waitFor();
+    await checkOverflow(page, 'Landing page', problems);
+    for (const section of ['One home for every OMSU graduate', 'Vision, Mission, Goals and Core Values']) {
+      if (!(await page.getByText(section).first().count())) problems.push(`Missing section: ${section}`);
     }
 
-    // Visit every admin page
-    for (const [menu, heading] of [['Alumni Records', 'College Alumni Registry'], ['Announcements', 'Announcements & Events'],
-      ['Job Board', 'Job Board'], ['Settings', 'Account Settings'], ['Analytics', 'Analytics Dashboard']]) {
-      await openPage(menu, heading);
+    // 2. FAQ opens
+    step('FAQ');
+    await page.getByRole('button', { name: 'Who can create an account?' }).click();
+    await page.getByText(/OMSU graduates who are in the University graduate records/).waitFor({ timeout: 5000 });
+
+    // 3. Terms of Use and Privacy Policy pop-ups open and close
+    for (const doc of ['Terms of Use', 'Privacy Policy']) {
+      step(doc);
+      await page.getByRole('button', { name: doc }).first().click();
+      const dialog = page.getByRole('dialog');
+      await dialog.waitFor({ timeout: 5000 });
+      await checkOverflow(page, doc, problems);
+      await dialog.getByRole('button', { name: 'Close' }).first().click();
+      await dialog.waitFor({ state: 'detached', timeout: 5000 });
     }
 
-    // Records: search + details popup
-    await openPage('Alumni Records', 'College Alumni Registry');
-    await page.fill('input[placeholder="Search name, ID..."]', 'zzzznotfound');
-    const txt = await page.getByText(/Alumni Directory \(/).textContent();
-    if (!/\(0\)/.test(txt)) problems.push(`Search did not filter (${txt})`);
-    await page.fill('input[placeholder="Search name, ID..."]', '');
-    await page.getByRole('button', { name: /details/i }).filter({ visible: true }).first().click();
-    await page.getByText(/^Student ID: /).waitFor();
-    await checkOverflow(page, 'Record details popup', problems);
-    await page.getByRole('button', { name: 'Close modal' }).click();
+    // 4. Sign-in panel: shows the form, checks empty fields, reveals the password, opens "Forgot password"
+    step('sign-in panel');
+    await page.getByRole('button', { name: 'I already have an account' }).click();
+    const panel = page.getByRole('dialog');
+    await panel.locator('input[type=email]').waitFor();
+    await checkOverflow(page, 'Sign-in panel', problems);
+    await panel.getByRole('button', { name: 'Sign In' }).click();
+    const msg = await panel.locator('input[type=email]').evaluate((e) => e.validationMessage);
+    if (!msg) problems.push('Sign-in panel: empty email was not flagged');
+    await panel.locator('input[type=password]').fill('Sample#123');
+    await panel.getByRole('button', { name: 'Show password' }).first().click();
+    if ((await panel.locator('input[placeholder="••••••••"]').first().getAttribute('type')) !== 'text') problems.push('Show password did not work');
+    await panel.getByRole('button', { name: 'Forgot password?' }).click();
+    await page.getByRole('heading', { name: 'Forgot password' }).waitFor({ timeout: 5000 });
+    await page.getByRole('button', { name: /back/i }).click();
 
-    // Sign out
-    if (isMobileLayout) await page.locator('header button').click();
-    await page.getByRole('button', { name: /sign out/i }).last().click();
-    await page.getByRole('button', { name: /sign in/i }).waitFor();
-
-    // Alumni login -> visit every alumni page
-    await page.fill('input[type=email]', 'juan.cruz@omsc.edu.ph');
-    await page.fill('input[type=password]', 'pw');
-    await page.click('button[type=submit]');
-    await page.getByText(/JUAN CRUZ/).first().waitFor({ state: 'attached', timeout: 10000 });
-    await checkOverflow(page, 'Alumni home', problems);
-    for (const [menu, heading] of [['Tracer Survey Form', 'My Alumni Profile'], ['College Officials', 'College Officials Directory'],
-      ['Announcements', 'Announcements & Events'], ['Job Board', 'Job Board'], ['Contact Us', 'Contact Us'],
-      ['Settings', 'Account Settings'], ['Home', 'Occidental Mindoro State College']]) {
-      await openPage(menu, heading);
+    // 5. Sign-up panel: all fields shown, password strength meter works
+    step('sign-up panel');
+    await page.getByRole('button', { name: 'Create an alumni account' }).click();
+    await page.getByPlaceholder('Juan').waitFor();
+    for (const sel of ['input[placeholder="Dela Cruz"]', 'input[type=date]', 'select', 'input[type=email]', 'input[type=checkbox]']) {
+      if (!(await page.getByRole('dialog').locator(sel).count())) problems.push(`Sign-up form is missing ${sel}`);
     }
+    await checkOverflow(page, 'Sign-up panel', problems);
+    // (the first box may show as text if "Show password" was turned on in the sign-in panel)
+    const pw = page.getByRole('dialog').locator('input[placeholder="••••••••"]').first();
+    await pw.fill('abc');
+    await page.getByText('Weak', { exact: true }).waitFor({ timeout: 5000 });
+    await pw.fill('Strong#Pass123');
+    await page.getByText('Strong', { exact: true }).waitFor({ timeout: 5000 });
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).first().click();
 
-    // Submit the tracer survey
-    await openPage('Tracer Survey Form', 'My Alumni Profile');
-    await page.getByRole('button', { name: /save profile records/i }).click();
-    await page.getByText('Record Saved Successfully!').waitFor({ timeout: 5000 });
+    // 6. A direct link to an inner page still opens the system
+    step('deep link');
+    await page.goto(TARGET + '/jobs', { waitUntil: 'networkidle', timeout: 60000 });
+    await page.getByRole('button', { name: /log in|sign in|I already have an account/i }).first().waitFor({ timeout: 15000 });
+    await checkOverflow(page, 'Deep link', problems);
+
+    // 7. Optional: sign in with a test account and open every menu page
+    if (TEST_EMAIL && TEST_PASSWORD) {
+      step('signed-in pages');
+      await page.goto(TARGET + '/', { waitUntil: 'networkidle', timeout: 60000 });
+      await page.getByRole('button', { name: 'I already have an account' }).click();
+      await page.getByRole('dialog').locator('input[type=email]').fill(TEST_EMAIL);
+      await page.getByRole('dialog').locator('input[type=password]').fill(TEST_PASSWORD);
+      await page.getByRole('dialog').getByRole('button', { name: 'Sign In' }).click();
+      const mobileHeader = page.locator('header.md\\:hidden button').last();
+      const openMenu = async () => { if (await mobileHeader.isVisible().catch(() => false)) await mobileHeader.click(); };
+      await page.getByRole('button', { name: /sign out/i }).first().waitFor({ state: 'attached', timeout: 30000 });
+      await openMenu();
+      const nav = page.locator('nav').filter({ visible: true }).last();
+      const labels = (await nav.getByRole('button').allInnerTexts()).map((s) => s.trim()).filter(Boolean);
+      if (await mobileHeader.isVisible().catch(() => false)) await page.keyboard.press('Escape');
+      for (const label of labels) {
+        step(`signed-in page "${label}"`);
+        await openMenu();
+        await page.locator('nav').filter({ visible: true }).last().getByRole('button', { name: label, exact: true }).click();
+        await page.waitForLoadState('networkidle');
+        await page.waitForTimeout(500);
+        await checkOverflow(page, `Signed-in page "${label}"`, problems);
+      }
+      step('sign out');
+      await openMenu();
+      await page.getByRole('button', { name: /sign out/i }).filter({ visible: true }).first().click();
+      const confirm = page.getByRole('button', { name: /^sign out$/i }).filter({ visible: true });
+      if (await confirm.count()) await confirm.last().click().catch(() => {});
+    }
   } catch (e) {
-    problems.push(`Flow failed: ${e.message.split('\n')[0]}`);
+    problems.push(`Stopped at ${current}: ${e.message.split('\n')[0]}`);
   } finally {
     await browser.close();
   }
@@ -109,14 +149,10 @@ async function runScenario(browserType, vp) {
 }
 
 (async () => {
-  if (!fs.existsSync('dist/index.html')) {
-    console.error('dist/ not found. Run "npm run build" first.');
-    process.exit(1);
-  }
-  const server = await preview({ preview: { port: PORT, strictPort: true }, logLevel: 'silent' });
+  console.log(`\nCompatibility test of the LIVE site: ${TARGET}`);
+  console.log(TEST_EMAIL ? `Also signing in as ${TEST_EMAIL}\n` : 'Public pages only (set TEST_EMAIL and TEST_PASSWORD to include signed-in pages)\n');
   const rows = [];
   let anyFail = false;
-
   for (const bt of [chromium, firefox, webkit]) {
     for (const vp of viewports) {
       let problems;
@@ -124,17 +160,19 @@ async function runScenario(browserType, vp) {
         problems = await runScenario(bt, vp);
       } catch (e) {
         if (/Executable doesn't exist|browserType.launch/.test(e.message)) {
-          rows.push({ Browser: bt.name(), Device: vp.name, Result: 'SKIPPED (browser not installed - run: npx playwright install)' });
+          anyFail = true;
+          rows.push({ Browser: bt.name(), Device: vp.name, Result: 'NOT RUN (run: npx playwright install)' });
           continue;
         }
         problems = [e.message.split('\n')[0]];
       }
       if (problems.length) anyFail = true;
       rows.push({ Browser: bt.name(), Device: vp.name, Result: problems.length ? 'FAIL' : 'PASS' });
-      problems.forEach(p => console.log(`  [${bt.name()} / ${vp.name}] ${p}`));
+      problems.forEach((p) => console.log(`  [${bt.name()} / ${vp.name}] ${p}`));
     }
   }
-  server.httpServer.close();
   console.table(rows);
+  const passed = rows.filter((r) => r.Result === 'PASS').length;
+  console.log(`${passed} of ${rows.length} combinations passed`);
   process.exit(anyFail ? 1 : 0);
 })();
