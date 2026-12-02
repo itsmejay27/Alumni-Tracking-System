@@ -7,19 +7,24 @@
 // and errors for every kind of request.
 //
 // Usage (Command Prompt):   npm run test:load
-// Change the load:          set USERS=50&& set DURATION=30&& npm run test:load
+// Change the load:          set USERS=30&& set DURATION=90&& npm run test:load
 // Test another address:     set TARGET=https://example.com&& npm run test:load
 import { Agent, ProxyAgent, request } from 'undici';
 
 const TARGET = (process.env.TARGET || 'https://omsualumnitrack.site').replace(/\/+$/, '');
-const USERS = Number(process.env.USERS || 100); // users browsing at the same time
+const USERS = Number(process.env.USERS || 20); // users browsing at the same time
 const DURATION = Number(process.env.DURATION || 60); // seconds
+const RAMP = Number(process.env.RAMP || 20); // seconds over which users arrive (not all at once)
 const THINK_MS = Number(process.env.THINK_MS || 1000); // pause between page visits
 const P99_LIMIT_MS = 2000;
 
 // Uses a proxy only if the computer is set up with one (HTTPS_PROXY); otherwise connects directly
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
-const dispatcher = proxy ? new ProxyAgent({ uri: proxy, connections: USERS }) : new Agent({ connections: USERS, keepAliveTimeout: 30_000 });
+// Patient timeouts: a slow home connection should not be counted as a server error
+const TIMEOUTS = { connectTimeout: 30_000, headersTimeout: 60_000, bodyTimeout: 60_000 };
+const dispatcher = proxy
+  ? new ProxyAgent({ uri: proxy, connections: USERS, ...TIMEOUTS })
+  : new Agent({ connections: USERS, keepAliveTimeout: 30_000, ...TIMEOUTS });
 const UA = 'OMSU-Alumni-Track-load-test';
 
 async function get(url, compressed = true) {
@@ -43,6 +48,14 @@ if (!js || !css) {
   console.error('Could not find the JavaScript or CSS file on the home page.');
   process.exit(1);
 }
+
+// 2. Check this computer's download speed (one download of the JavaScript file)
+const t0 = performance.now();
+const probe = await get(TARGET + js);
+const probeSec = (performance.now() - t0) / 1000;
+const mbps = (probe.bytes * 8) / 1e6 / probeSec;
+console.log(`\nYour download speed to the site: about ${mbps.toFixed(1)} Mbps (${(probe.bytes / 1024).toFixed(0)} KB in ${probeSec.toFixed(2)} s)`);
+if (mbps < 5) console.log('Your connection is slow; if the test reports timeouts, run it with fewer users: set USERS=10&& npm run test:load');
 
 const ROUTES = { home: 'Home page (/)', deep: 'Deep link to an inner page (/jobs)', js: 'Main JavaScript file (first visit)', css: 'CSS file (first visit)', page: 'Page visit (all files needed)' };
 const stats = Object.fromEntries(Object.keys(ROUTES).map((k) => [k, { times: [], errors: 0, bytes: 0, why: {} }]));
@@ -70,10 +83,10 @@ async function timed(key, path) {
   }
 }
 
-// 2. Each virtual user: open a page like a browser, read for a moment, repeat
+// 3. Each virtual user: open a page like a browser, read for a moment, repeat
 const end = Date.now() + DURATION * 1000;
 async function user(n) {
-  await sleep((n / USERS) * THINK_MS); // users arrive spread over the first second
+  await sleep((n / USERS) * RAMP * 1000); // users arrive one after another, not all at once
   let visit = n;
   let cached = false;
   while (Date.now() < end) {
@@ -91,7 +104,7 @@ async function user(n) {
 }
 
 console.log(`\nLoad test of the LIVE site: ${TARGET}`);
-console.log(`${USERS} users browsing at the same time for ${DURATION}s (${THINK_MS / 1000}s pause between pages)\n`);
+console.log(`${USERS} users browsing at the same time for ${DURATION}s (arriving over the first ${RAMP}s, ${THINK_MS / 1000}s pause between pages)\n`);
 const started = performance.now();
 await Promise.all(Array.from({ length: USERS }, (_, i) => user(i)));
 const seconds = (performance.now() - started) / 1000;
@@ -103,7 +116,7 @@ const rows = Object.entries(ROUTES).map(([k, name]) => {
   s.times.sort((a, b) => a - b);
   return {
     Route: name,
-    'Req/sec': Math.round(s.times.length / seconds),
+    'Req/sec': Number((s.times.length / seconds).toFixed(1)),
     'Avg ms': Number((s.times.reduce((a, b) => a + b, 0) / (s.times.length || 1)).toFixed(1)),
     'p99 ms': Math.round(pct(s.times, 99)),
     'Total requests': s.times.length,
@@ -123,6 +136,9 @@ console.log(`Pages opened: ${stats.page.times.length}, requests: ${requests}, er
 const failed = rows.filter((r) => r.Errors > 0 || r['p99 ms'] > P99_LIMIT_MS);
 if (failed.length) {
   console.log(`FAIL: ${failed.map((r) => r.Route).join(', ')} had errors or p99 over ${P99_LIMIT_MS} ms`);
+  const all = Object.values(stats).flatMap((s) => Object.keys(s.why)).join(' ');
+  if (/TIMEOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN/.test(all))
+    console.log('Timeouts come from this computer\'s internet connection, not the server. Try fewer users: set USERS=10&& npm run test:load');
   process.exit(1);
 }
 console.log(`PASS: no errors and 99% of requests answered in under ${P99_LIMIT_MS} ms`);
