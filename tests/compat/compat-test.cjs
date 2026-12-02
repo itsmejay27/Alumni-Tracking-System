@@ -53,27 +53,53 @@ async function runScenario(browserType, vp) {
     await checkOverflow(page, 'Analytics dashboard', problems);
     if ((await page.locator('svg.recharts-surface').count()) === 0) problems.push('Charts did not render');
 
-    // Navigate to Alumni Records (sidebar on desktop, drawer on mobile)
     const isMobileLayout = (vp.opts.viewport?.width || 1920) < 768;
-    if (isMobileLayout) await page.locator('header button').click();
-    await page.getByRole('button', { name: 'Alumni Records' }).last().click();
-    await page.getByPlaceholder('Search name, ID...').waitFor();
-    await checkOverflow(page, 'Alumni Records', problems);
+    async function openPage(menu, heading) {
+      if (isMobileLayout) await page.locator('header button').click();
+      await page.getByRole('button', { name: menu, exact: true }).last().click();
+      await page.getByRole('heading', { name: heading }).first().waitFor({ timeout: 10000 });
+      await page.waitForTimeout(200);
+      await checkOverflow(page, `${menu} page`, problems);
+    }
+
+    // Visit every admin page
+    for (const [menu, heading] of [['Alumni Records', 'College Alumni Registry'], ['Announcements', 'Announcements & Events'],
+      ['Job Board', 'Job Board'], ['Settings', 'Account Settings'], ['Analytics', 'Analytics Dashboard']]) {
+      await openPage(menu, heading);
+    }
+
+    // Records: search + details popup
+    await openPage('Alumni Records', 'College Alumni Registry');
     await page.fill('input[placeholder="Search name, ID..."]', 'zzzznotfound');
     const txt = await page.getByText(/Alumni Directory \(/).textContent();
     if (!/\(0\)/.test(txt)) problems.push(`Search did not filter (${txt})`);
+    await page.fill('input[placeholder="Search name, ID..."]', '');
+    await page.getByRole('button', { name: /details/i }).filter({ visible: true }).first().click();
+    await page.getByText(/^Student ID: /).waitFor();
+    await checkOverflow(page, 'Record details popup', problems);
+    await page.getByRole('button', { name: 'Close modal' }).click();
 
     // Sign out
     if (isMobileLayout) await page.locator('header button').click();
     await page.getByRole('button', { name: /sign out/i }).last().click();
     await page.getByRole('button', { name: /sign in/i }).waitFor();
 
-    // Alumni login -> tracer form
+    // Alumni login -> visit every alumni page
     await page.fill('input[type=email]', 'juan.cruz@omsc.edu.ph');
     await page.fill('input[type=password]', 'pw');
     await page.click('button[type=submit]');
     await page.getByText(/JUAN CRUZ/).first().waitFor({ state: 'attached', timeout: 10000 });
     await checkOverflow(page, 'Alumni home', problems);
+    for (const [menu, heading] of [['Tracer Survey Form', 'My Alumni Profile'], ['College Officials', 'College Officials Directory'],
+      ['Announcements', 'Announcements & Events'], ['Job Board', 'Job Board'], ['Contact Us', 'Contact Us'],
+      ['Settings', 'Account Settings'], ['Home', 'Occidental Mindoro State College']]) {
+      await openPage(menu, heading);
+    }
+
+    // Submit the tracer survey
+    await openPage('Tracer Survey Form', 'My Alumni Profile');
+    await page.getByRole('button', { name: /save profile records/i }).click();
+    await page.getByText('Record Saved Successfully!').waitFor({ timeout: 5000 });
   } catch (e) {
     problems.push(`Flow failed: ${e.message.split('\n')[0]}`);
   } finally {

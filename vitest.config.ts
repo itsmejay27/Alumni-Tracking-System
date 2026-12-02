@@ -11,5 +11,6 @@ export default defineConfig({
     setupFiles: ['./tests/setup.ts'],
     include: ['tests/unit/**/*.test.{ts,tsx}'],
     css: false,
+    slowTestThreshold: 1000,
   },
 });
