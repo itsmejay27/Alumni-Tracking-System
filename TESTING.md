@@ -26,13 +26,13 @@ replaced by a stand-in (`tests/mocks/supabase.ts`), so no real data is read or c
 ## 2. Load test: `npm run test:load`
 Runs against **https://omsualumnitrack.site**. Simulates 100 users browsing at the same time for
 60 seconds; each user opens a page like a browser (page + JavaScript + CSS), waits 1 second, and
-repeats. Passes when there are no errors and 99% of requests are answered in under 2 seconds.
+repeats (the JavaScript and CSS are downloaded once per user, as a browser caches them). Passes when there are no errors and 99% of requests are answered in under 2 seconds.
 
 Change the load: `set USERS=50&& set DURATION=30&& npm run test:load`
 
 Do **not** turn this into a flood from one computer (thousands of requests per second): Vercel's
 firewall treats that as an attack and answers "403 Forbidden", which may also block your own
-computer from the site for a while. One run downloads about 1 GB from Vercel.
+computer from the site for a while. One run downloads about 25 MB.
 
 ## 3. Compatibility test: `npm run test:compat`
 Runs against **https://omsualumnitrack.site** in Chromium (Chrome, Edge), Firefox and WebKit

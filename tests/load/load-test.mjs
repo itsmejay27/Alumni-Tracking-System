@@ -1,8 +1,9 @@
 // Load test of the LIVE site (https://omsualumnitrack.site by default).
 //
-// Simulates many users browsing at the same time. Each virtual user repeatedly opens a page
-// the way a browser does (the page, then its JavaScript and CSS files), waits a moment like a
-// person reading, then opens another page. It measures requests per second, response times
+// Simulates many users browsing at the same time. Each virtual user opens the site the way a
+// browser does (the page, then its JavaScript and CSS files), waits a moment like a person
+// reading, then opens another page. Like a real browser, a user downloads the JavaScript and CSS
+// once and keeps them (browser cache); later pages only load the page itself. It measures requests per second, response times
 // and errors for every kind of request.
 //
 // Usage (Command Prompt):   npm run test:load
@@ -43,7 +44,7 @@ if (!js || !css) {
   process.exit(1);
 }
 
-const ROUTES = { home: 'Home page (/)', deep: 'Deep link to an inner page (/jobs)', js: `Main JavaScript file`, css: 'CSS file', page: 'Full page load (page + JS + CSS)' };
+const ROUTES = { home: 'Home page (/)', deep: 'Deep link to an inner page (/jobs)', js: 'Main JavaScript file (first visit)', css: 'CSS file (first visit)', page: 'Page visit (all files needed)' };
 const stats = Object.fromEntries(Object.keys(ROUTES).map((k) => [k, { times: [], errors: 0, bytes: 0, why: {} }]));
 
 async function timed(key, path) {
@@ -74,10 +75,15 @@ const end = Date.now() + DURATION * 1000;
 async function user(n) {
   await sleep((n / USERS) * THINK_MS); // users arrive spread over the first second
   let visit = n;
+  let cached = false;
   while (Date.now() < end) {
     const t = performance.now();
-    const ok = (await timed(visit++ % 2 ? 'deep' : 'home', visit % 2 ? '/jobs' : '/')) &
-      (await Promise.all([timed('js', js), timed('css', css)])).every(Boolean);
+    const deep = visit++ % 2 === 1;
+    let ok = await timed(deep ? 'deep' : 'home', deep ? '/jobs' : '/');
+    if (!cached) {
+      ok = (await Promise.all([timed('js', js), timed('css', css)])).every(Boolean) && ok;
+      cached = ok;
+    }
     stats.page.times.push(performance.now() - t);
     if (!ok) stats.page.errors++;
     await sleep(THINK_MS);
