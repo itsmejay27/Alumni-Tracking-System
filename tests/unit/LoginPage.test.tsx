@@ -36,10 +36,11 @@ describe('LoginPage', () => {
     expect(onLogin).toHaveBeenCalledWith('alumni', 'juan.delacruz@omsc.edu.ph');
   });
 
-  it('rejects a wrong admin password by falling through to alumni (documents current behaviour)', async () => {
-    // NOTE: admin@omsc.edu.ph with a wrong password is accepted as an alumni login.
-    const onLogin = await login('admin@omsc.edu.ph', 'wrong');
-    expect(onLogin).toHaveBeenCalledWith('alumni', 'admin@omsc.edu.ph');
+  it.each(['admin@omsc.edu.ph', 'admin.bsit@omsc.edu.ph', 'admin.beed@omsc.edu.ph'])
+  ('FIXED: %s with a wrong password is rejected (no alumni fallback)', async (email) => {
+    const onLogin = await login(email, 'wrong');
+    expect(onLogin).not.toHaveBeenCalled();
+    expect(screen.getByText(/invalid credentials/i)).toBeInTheDocument();
   });
 
   it('rejects non-institutional emails', async () => {

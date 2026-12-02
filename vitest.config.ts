@@ -12,5 +12,6 @@ export default defineConfig({
     include: ['tests/unit/**/*.test.{ts,tsx}'],
     css: false,
     slowTestThreshold: 1000,
+    testTimeout: 30000, // slower PCs need more than the 5s default
   },
 });

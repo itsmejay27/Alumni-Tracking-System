@@ -94,12 +94,39 @@ describe('Tracer Survey Form (AlumniProfile)', () => {
     expect(alertSpy).toHaveBeenCalledWith(expect.stringMatching(/1 GB/));
   });
 
-  it.fails('KNOWN BUG: employment answers (status, company, job title) are not saved when the survey is submitted', async () => {
+  it('FIXED: employment, course and feedback answers are saved', async () => {
+    const onUpdate = vi.fn();
+    const user = userEvent.setup();
+    render(<AlumniProfile currentUser={user0} onUpdateProfile={onUpdate} />);
+    await user.selectOptions(selectByOption('Bachelor of Science in Office Administration (BSOA)'), 'Bachelor of Science in Office Administration (BSOA)');
+    await user.selectOptions(selectByOption('2009-2010'), '2019-2020');
+    await user.selectOptions(selectByOption('Self-Employed'), 'Self-Employed');
+    await user.selectOptions(selectByOption('DAILY WAGE'), 'CONTRACTUAL');
+    await user.selectOptions(selectByOption('NGO/INGO'), 'Government');
+    const org = screen.getByDisplayValue('GlobalCorp Inc. Philippines');
+    await user.clear(org); await user.type(org, 'LGU Mamburao');
+    await user.click(submit());
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      course: 'Bachelor of Science in Office Administration (BSOA)', academicYear: '2019-2020',
+      status: 'Self-Employed', employmentStatus: 'CONTRACTUAL', companyType: 'Government', employerName: 'LGU Mamburao',
+    }));
+    expect(onUpdate.mock.calls[0][0].suggestions).toBeTruthy();
+  });
+
+  it('FIXED: unemployed answers clear the employer details', async () => {
     const onUpdate = vi.fn();
     const user = userEvent.setup();
     render(<AlumniProfile currentUser={user0} onUpdateProfile={onUpdate} />);
     await user.selectOptions(selectByOption('Self-Employed'), 'Unemployed');
     await user.click(submit());
-    expect(onUpdate.mock.calls[0][0]).toHaveProperty('status', 'Unemployed');
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ status: 'Unemployed', employerName: '', jobTitle: '' }));
+  });
+
+  it('FIXED: saved answers are shown again when the form is reopened', () => {
+    render(<AlumniProfile currentUser={{ ...user0, status: 'Unemployed', academicYear: '2010-2011', suggestions: 'More seminars' }} onUpdateProfile={vi.fn()} />);
+    expect(selectByOption('Self-Employed').value).toBe('Unemployed');
+    expect(selectByOption('2009-2010').value).toBe('2010-2011');
+    expect(screen.getByDisplayValue('More seminars')).toBeInTheDocument();
+    expect(screen.queryByText("Employer's Details")).not.toBeInTheDocument();
   });
 });

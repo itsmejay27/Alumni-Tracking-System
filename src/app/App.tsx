@@ -45,6 +45,20 @@ export interface CurrentUser {
   facebookName: string;
   avatarUrl?: string;
   title?: string;
+
+  // Tracer survey answers (saved from the Tracer Survey Form)
+  course?: string;
+  academicYear?: string;
+  status?: string;
+  employmentStatus?: string;
+  employerName?: string;
+  companyType?: string;
+  employerAddress?: string;
+  jobTitle?: string;
+  jobDescription?: string;
+  lengthOfService?: string;
+  suggestions?: string;
+  isPublic?: boolean;
 }
 
 export default function App() {

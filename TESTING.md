@@ -13,7 +13,7 @@ npx playwright install
 ```
 npm test
 ```
-133 tests in `tests/unit/` covering every page: login and roles, every menu page for admin and alumni,
+142 tests in `tests/unit/` covering every page: login and roles, every menu page for admin and alumni,
 mobile menu and sidebar, Tracer Survey form, Alumni Records filters/search/details popup/CSV export,
 analytics numbers (employment and tracked rate per course and batch), announcements (post, delete, course visibility),
 Job Board (filters, show more, post form), Settings (validation, picture upload), Home, Contact,
@@ -45,16 +45,18 @@ survey in Chromium, Firefox and WebKit (Safari engine) across desktop, laptop, t
 npm run test:all
 ```
 
-## Known bugs found by the tests
-Tests named **"KNOWN BUG: ..."** pass while the bug still exists. When you fix a bug, its test turns
-red; then change `it.fails(` to `it(` in that test so it guards the fix.
+## Bugs found by the tests (all fixed)
+Each fix has a test named **"FIXED: ..."** so the bug cannot come back unnoticed.
 
-| # | Where | Bug |
-|---|---|---|
-| 1 | Login | `admin@omsc.edu.ph` with a **wrong** password still logs in, as an alumni account |
-| 2 | Tracer Survey | Employment answers (status, company, job title, course, year) are **not saved** on submit |
-| 3 | CSV export | Company/job names with a **comma** (e.g. `pte.,  Ltd.`) shift the columns (5 records) |
-| 4 | CSV export | A **line break** in a company name (record `csv-36`) splits that alumnus across two lines |
-| 5 | Announcements | After a delete, a new post reuses an existing ID, so deleting it **also deletes another notice** |
-| 6 | Job Board | A posted job **never appears** in the list (only an alert is shown) |
-| 7 | Job Board | **Alumni** can see the "Post a Job" button |
+| # | Where | Bug | Fix |
+|---|---|---|---|
+| 1 | Login | Admin email with a wrong password logged in as alumni | Admin emails now require their own password |
+| 2 | Tracer Survey | Employment, course and feedback answers were not saved | All answers are saved and shown again when reopened |
+| 3 | CSV export | Commas in company/job names shifted the columns | Values are quoted properly (opens correctly in Excel) |
+| 4 | CSV export | A line break in a company name split a row in two | Line breaks become spaces; file is UTF-8 for names like NUÑEZ |
+| 5 | Announcements | Deleting a new post could delete another notice | Every post gets a unique ID |
+| 6 | Job Board | Posted jobs never appeared in the list | New jobs appear at the top with all details |
+| 7 | Job Board | Alumni could see "Post a Job" | Only admin accounts can post jobs |
+
+The build is also split into smaller files (largest 372 KB instead of 852 KB), so the site loads faster
+and the "chunks larger than 500 kB" warning is gone.

@@ -18,12 +18,14 @@ if (!fs.existsSync('dist/index.html')) {
 const server = await preview({ preview: { port: PORT, strictPort: true }, logLevel: 'silent' });
 const base = `http://localhost:${PORT}`;
 
-const jsFile = fs.readdirSync('dist/assets').find(f => f.endsWith('.js'));
+// Test the largest JavaScript file (the heaviest download)
+const jsFile = fs.readdirSync('dist/assets').filter(f => f.endsWith('.js'))
+  .sort((a, b) => fs.statSync(path.join('dist/assets', b)).size - fs.statSync(path.join('dist/assets', a)).size)[0];
 const cssFile = fs.readdirSync('dist/assets').find(f => f.endsWith('.css'));
 const routes = [
   { name: 'Home page (index.html)', path: '/' },
   { name: 'SPA deep link', path: '/records' },
-  { name: `JS bundle (${(fs.statSync(path.join('dist/assets', jsFile)).size / 1024).toFixed(0)} KB)`, path: `/assets/${jsFile}` },
+  { name: `Largest JS file (${(fs.statSync(path.join('dist/assets', jsFile)).size / 1024).toFixed(0)} KB)`, path: `/assets/${jsFile}` },
   { name: 'CSS bundle', path: `/assets/${cssFile}` },
 ];
 

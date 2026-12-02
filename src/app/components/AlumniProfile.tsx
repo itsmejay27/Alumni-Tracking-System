@@ -32,22 +32,22 @@ export function AlumniProfile({ currentUser, onUpdateProfile }: AlumniProfilePro
     facebookName: currentUser?.facebookName || 'Juan Dela Cruz Official',
 
     // Educational Background
-    course: 'Bachelor of Science in Information Technology (BSIT)',
-    academicYear: '2018-2019',
+    course: currentUser?.course ?? 'Bachelor of Science in Information Technology (BSIT)',
+    academicYear: currentUser?.academicYear ?? '2018-2019',
 
     // Employment History
-    status: 'Employed', // Employed, Self-Employed, Unemployed
-    employmentStatus: 'PERMANENT', // PERMANENT, CONTRACTUAL, DAILY WAGE
-    employerName: 'GlobalCorp Inc. Philippines',
-    companyType: 'Private', // Private, Semi-Private, Government, NGO/INGO
-    employerAddress: 'Fort Bonifacio, Taguig City, Metro Manila',
-    jobTitle: 'Senior Full Stack Software Engineer',
-    jobDescription: 'Maintains enterprise APIs, builds modern UI dashboards, and conducts code reviews.',
-    lengthOfService: '4 Years and 6 Months',
+    status: currentUser?.status ?? 'Employed', // Employed, Self-Employed, Unemployed
+    employmentStatus: currentUser?.employmentStatus ?? 'PERMANENT', // PERMANENT, CONTRACTUAL, DAILY WAGE
+    employerName: currentUser?.employerName ?? 'GlobalCorp Inc. Philippines',
+    companyType: currentUser?.companyType ?? 'Private', // Private, Semi-Private, Government, NGO/INGO
+    employerAddress: currentUser?.employerAddress ?? 'Fort Bonifacio, Taguig City, Metro Manila',
+    jobTitle: currentUser?.jobTitle ?? 'Senior Full Stack Software Engineer',
+    jobDescription: currentUser?.jobDescription ?? 'Maintains enterprise APIs, builds modern UI dashboards, and conducts code reviews.',
+    lengthOfService: currentUser?.lengthOfService ?? '4 Years and 6 Months',
 
     // Suggestions / Feedback
-    suggestions: 'Great system! Suggesting adding more networking mixers for technical alumni to meet and share job referrals.',
-    isPublic: true, // directory networking preference
+    suggestions: currentUser?.suggestions ?? 'Great system! Suggesting adding more networking mixers for technical alumni to meet and share job referrals.',
+    isPublic: currentUser?.isPublic ?? true, // directory networking preference
   });
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -83,7 +83,19 @@ export function AlumniProfile({ currentUser, onUpdateProfile }: AlumniProfilePro
         civilStatus: formData.civilStatus as any,
         dateOfBirth: formData.dateOfBirth,
         facebookName: formData.facebookName.trim(),
-        avatarUrl: formData.avatarUrl,
+        avatarUrl: imagePreview || formData.avatarUrl,
+        course: formData.course,
+        academicYear: formData.academicYear,
+        status: formData.status,
+        employmentStatus: formData.status === 'Unemployed' ? '' : formData.employmentStatus,
+        employerName: formData.status === 'Unemployed' ? '' : formData.employerName.trim(),
+        companyType: formData.status === 'Unemployed' ? '' : formData.companyType,
+        employerAddress: formData.status === 'Unemployed' ? '' : formData.employerAddress.trim(),
+        jobTitle: formData.status === 'Unemployed' ? '' : formData.jobTitle.trim(),
+        jobDescription: formData.status === 'Unemployed' ? '' : formData.jobDescription.trim(),
+        lengthOfService: formData.status === 'Unemployed' ? '' : formData.lengthOfService.trim(),
+        suggestions: formData.suggestions.trim(),
+        isPublic: formData.isPublic,
       });
     }
 

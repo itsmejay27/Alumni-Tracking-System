@@ -41,7 +41,7 @@ export function Announcements({ userRole }: AnnouncementsProps) {
     if (!title || !content) return;
 
     const newAnnouncement: Announcement = {
-      id: String(announcements.length + 1),
+      id: String(Math.max(0, ...announcements.map((a) => Number(a.id)).filter((n) => !isNaN(n))) + 1),
       title,
       content,
       category,

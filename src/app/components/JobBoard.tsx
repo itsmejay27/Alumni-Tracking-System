@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Briefcase, Building2, MapPin, Clock, DollarSign, Plus, X } from 'lucide-react';
+import { toast } from 'sonner';
 
 interface JobPosting {
   id: string;
@@ -16,16 +17,23 @@ interface JobPosting {
 }
 
 interface JobBoardProps {
-  userRole: 'admin' | 'alumni';
+  userRole: string;
 }
 
 export function JobBoard({ userRole }: JobBoardProps) {
   const [showPostForm, setShowPostForm] = useState(false);
   const [filterType, setFilterType] = useState<'all' | 'full-time' | 'part-time' | 'contract' | 'internship'>('all');
+  const [jobs, setJobs] = useState<JobPosting[]>(mockJobPostings);
+  const isAdmin = userRole.startsWith('admin');
 
   const filteredJobs = filterType === 'all'
-    ? mockJobPostings
-    : mockJobPostings.filter(job => job.type === filterType);
+    ? jobs
+    : jobs.filter(job => job.type === filterType);
+
+  const handlePost = (job: JobPosting) => {
+    setJobs([job, ...jobs]);
+    setShowPostForm(false);
+  };
 
   return (
     <div className="space-y-6">
@@ -36,6 +44,7 @@ export function JobBoard({ userRole }: JobBoardProps) {
             {filteredJobs.length} job opportunities available
           </p>
         </div>
+        {isAdmin && (
         <button
           onClick={() => setShowPostForm(!showPostForm)}
           className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:opacity-90 transition-opacity"
@@ -43,10 +52,17 @@ export function JobBoard({ userRole }: JobBoardProps) {
           {showPostForm ? <X size={18} /> : <Plus size={18} />}
           {showPostForm ? 'Cancel' : 'Post a Job'}
         </button>
+        )}
       </div>
 
       {/* Post Job Form */}
-      {showPostForm && <JobPostingForm onClose={() => setShowPostForm(false)} />}
+      {isAdmin && showPostForm && (
+        <JobPostingForm
+          nextId={String(Math.max(0, ...jobs.map((j) => Number(j.id)).filter((n) => !isNaN(n))) + 1)}
+          onSubmit={handlePost}
+          onClose={() => setShowPostForm(false)}
+        />
+      )}
 
       {/* Filter */}
       <div className="bg-card border border-border rounded-lg p-4">
@@ -204,7 +220,7 @@ function JobTypeBadge({ type }: { type: JobPosting['type'] }) {
   );
 }
 
-function JobPostingForm({ onClose }: { onClose: () => void }) {
+function JobPostingForm({ nextId, onSubmit, onClose }: { nextId: string; onSubmit: (job: JobPosting) => void; onClose: () => void }) {
   const [formData, setFormData] = useState({
     title: '',
     company: '',
@@ -218,8 +234,20 @@ function JobPostingForm({ onClose }: { onClose: () => void }) {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    alert('Job posting submitted! (In the real system, this will be saved to the database)');
-    onClose();
+    onSubmit({
+      id: nextId,
+      title: formData.title.trim(),
+      company: formData.company.trim(),
+      location: formData.location.trim(),
+      type: formData.type as JobPosting['type'],
+      salary: formData.salary.trim() || undefined,
+      description: formData.description.trim(),
+      requirements: formData.requirements.split('\n').map((r) => r.trim()).filter(Boolean),
+      postedBy: 'OMSC Alumni Relations',
+      postedDate: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+      contactEmail: formData.contactEmail.trim(),
+    });
+    toast.success('Job posting published!');
   };
 
   return (

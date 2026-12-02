@@ -93,7 +93,8 @@ export function AlumniRecords({ userRole }: AlumniRecordsProps) {
   const handleDownload = () => {
     const scopeName = courseScope || (filterCourse === 'all' ? 'All Courses' : filterCourse);
     const csvContent = generateCSV(filteredRecords);
-    const blob = new Blob([csvContent], { type: 'text/csv' });
+    // \uFEFF tells Excel the file is UTF-8 so names like NUÑEZ display correctly
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8' });
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -127,9 +128,14 @@ export function AlumniRecords({ userRole }: AlumniRecordsProps) {
       r.currentCompany || '',
       r.employerType || '',
       r.lengthOfService || '',
-      (r.suggestions || '').replace(/,/g, ';')
+      r.suggestions || ''
     ]);
-    return [headers, ...rows].map(row => row.join(',')).join('\n');
+    // Put each record on one line and quote any value containing a comma or quote (RFC 4180)
+    const escape = (value: string) => {
+      const v = String(value).replace(/\s*[\r\n]+\s*/g, ' ').trim();
+      return /[",]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+    };
+    return [headers, ...rows].map(row => row.map(escape).join(',')).join('\r\n');
   };
 
   return (

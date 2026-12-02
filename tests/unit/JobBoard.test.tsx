@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { toast } from 'sonner';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { JobBoard } from '@/app/components/JobBoard';
@@ -62,7 +63,7 @@ describe('Job Board', () => {
   });
 
   async function fillAndPost() {
-    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    const okSpy = vi.spyOn(toast, 'success');
     const user = userEvent.setup();
     render(<JobBoard userRole="admin" />);
     await user.click(screen.getByRole('button', { name: /post a job/i }));
@@ -71,24 +72,40 @@ describe('Job Board', () => {
     await user.type(screen.getByPlaceholderText('e.g. Manila, Philippines'), 'Mamburao');
     await user.type(screen.getByPlaceholderText('e.g. hr@company.com'), 'hr@mindoro.ph');
     await user.type(screen.getByPlaceholderText(/Describe the job role/), 'Test apps');
-    await user.type(screen.getByPlaceholderText(/List requirements/), 'BSIT grad');
+    await user.type(screen.getByPlaceholderText(/List requirements/), 'BSIT grad{enter}Team player');
     await user.click(screen.getByRole('button', { name: 'Post Job' }));
-    return alertSpy;
+    return { okSpy, user };
   }
 
   it('a complete form submits and closes', async () => {
-    const alertSpy = await fillAndPost();
-    expect(alertSpy).toHaveBeenCalledWith(expect.stringMatching(/submitted/i));
+    const { okSpy } = await fillAndPost();
+    expect(okSpy).toHaveBeenCalledWith(expect.stringMatching(/published/i));
     expect(screen.queryByText('Post a Job Opportunity')).not.toBeInTheDocument();
   });
 
-  it.fails('KNOWN BUG: a posted job does not appear in the list (it is never saved)', async () => {
-    await fillAndPost();
-    expect(screen.getByText('QA Tester')).toBeInTheDocument();
+  it('FIXED: a posted job appears at the top of the list with its details', async () => {
+    const { user } = await fillAndPost();
+    expect(screen.getAllByRole('heading', { level: 3 })[0]).toHaveTextContent('QA Tester');
+    expect(count()).toBe(6);
+    await user.click(screen.getAllByRole('button', { name: 'Show more' })[0]);
+    expect(screen.getByText('hr@mindoro.ph')).toBeInTheDocument();
+    expect(screen.getByText('BSIT grad')).toBeInTheDocument();
+    expect(screen.getByText('Team player')).toBeInTheDocument();
   });
 
-  it.fails('KNOWN BUG: alumni accounts can see the "Post a Job" button (no role check)', () => {
+  it('FIXED: a posted job is counted by the type filter', async () => {
+    const { user } = await fillAndPost();
+    await user.click(screen.getByRole('button', { name: 'Full-time' }));
+    expect(count()).toBe(5);
+  });
+
+  it('FIXED: alumni accounts cannot see the "Post a Job" button', () => {
     render(<JobBoard userRole="alumni" />);
     expect(screen.queryByRole('button', { name: /post a job/i })).not.toBeInTheDocument();
+  });
+
+  it.each(['admin', 'admin.bsit', 'admin.beed'])('%s can post jobs', (role) => {
+    render(<JobBoard userRole={role} />);
+    expect(screen.getByRole('button', { name: /post a job/i })).toBeInTheDocument();
   });
 });

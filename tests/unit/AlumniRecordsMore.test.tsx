@@ -6,6 +6,20 @@ import { mockRecords } from '@/app/components/csvRecords';
 
 const dirCount = () => Number(screen.getByText(/Alumni Directory \(/).textContent!.match(/\((\d+)\)/)![1]);
 const sugCount = () => Number(screen.getByText(/Suggestions & Feedback \(/).textContent!.match(/\((\d+)\)/)![1]);
+// Minimal RFC 4180 CSV parser used to check the export like Excel would read it
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = []; let row: string[] = []; let val = ''; let q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"' && text[i + 1] === '"') { val += '"'; i++; } else if (c === '"') q = false; else val += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(val); val = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(val); rows.push(row); row = []; val = ''; }
+    else val += c;
+  }
+  if (val || row.length) { row.push(val); rows.push(row); }
+  return rows;
+}
 const selects = () => screen.getAllByRole('combobox') as HTMLSelectElement[]; // [course, batch, status]
 
 // Capture what the Export CSV button downloads
@@ -23,7 +37,7 @@ beforeEach(() => {
 async function exportCsv() {
   await userEvent.setup().click(screen.getByRole('button', { name: /export csv/i }));
   const blob: Blob = (downloaded as any).blob;
-  downloaded!.text = await new Promise<string>((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result as string); fr.readAsText(blob); });
+  downloaded!.text = await new Promise<string>((res) => { const fr = new FileReader(); fr.onload = () => res(new TextDecoder('utf-8', { ignoreBOM: true }).decode(fr.result as ArrayBuffer)); fr.readAsArrayBuffer(blob); });
   return downloaded!;
 }
 
@@ -110,7 +124,8 @@ describe('Alumni Records - CSV export', () => {
   it('downloads one row per visible record plus a header', async () => {
     render(<AlumniRecords userRole="admin.bsit" />);
     const { text, filename } = await exportCsv();
-    const lines = text.split('\n');
+    expect(text.charCodeAt(0)).toBe(0xfeff); // UTF-8 marker so Excel shows Ñ correctly
+    const lines = text.slice(1).split('\r\n');
     expect(lines[0]).toMatch(/^Student ID,Last Name,Given Name,Email/);
     for (const r of mockRecords.filter(r => r.course === 'BSIT')) expect(text).toContain(`${r.studentId},${r.lastName},`);
     expect(text).not.toMatch(/,BEED,|,BSOA,/);
@@ -121,22 +136,34 @@ describe('Alumni Records - CSV export', () => {
     render(<AlumniRecords userRole="admin" />);
     await userEvent.setup().selectOptions(selects()[2], 'Unemployed');
     const { text, filename } = await exportCsv();
-    const rows = text.split('\n').slice(1);
+    const rows = text.slice(1).split('\r\n').slice(1);
     expect(rows.length).toBe(mockRecords.filter(r => r.status === 'Unemployed').length);
     expect(rows.every(r => r.includes(',Unemployed,'))).toBe(true);
     expect(filename).toContain('All Courses');
   });
 
-  it.fails('KNOWN BUG: a line break inside a company name (record csv-36) splits that alumnus onto two CSV lines', async () => {
+  it('FIXED: a line break inside a company name (record csv-36) stays on one CSV line', async () => {
     render(<AlumniRecords userRole="admin.bsit" />);
     const { text } = await exportCsv();
-    expect(text.split('\n').length - 1).toBe(mockRecords.filter(r => r.course === 'BSIT').length);
+    expect(text.slice(1).split('\r\n').length - 1).toBe(mockRecords.filter(r => r.course === 'BSIT').length);
+    expect(text).toContain('Crowd1 Asia Pacific LTD Online Digital Networking');
   });
 
-  it.fails('KNOWN BUG: rows with a comma in the company/job (e.g. "pte.,  Ltd.") break the CSV columns', async () => {
+  it('FIXED: every row has exactly 18 columns, even with commas in company/job names', async () => {
     render(<AlumniRecords userRole="admin" />);
     const { text } = await exportCsv();
-    const header = text.split('\n')[0].split(',').length;
-    for (const line of text.split('\n')) expect(line.split(',').length).toBe(header);
+    const rows = parseCsv(text.slice(1));
+    expect(rows.length - 1).toBe(mockRecords.length);
+    for (const row of rows) expect(row).toHaveLength(18);
+  });
+
+  it('FIXED: company names with commas and suggestions keep their original text', async () => {
+    render(<AlumniRecords userRole="admin" />);
+    const { text } = await exportCsv();
+    const rows = parseCsv(text.slice(1));
+    const r3 = rows.find(r => r[0] === mockRecords.find(m => m.id === 'csv-3')!.studentId)!;
+    expect(r3[14]).toBe('House technology industries pte., Ltd.'.replace(', ', ',  '));
+    const withSug = mockRecords.find(r => r.suggestions && r.suggestions.includes(','));
+    if (withSug) expect(rows.find(r => r[0] === withSug.studentId)![17]).toBe(withSug.suggestions);
   });
 });

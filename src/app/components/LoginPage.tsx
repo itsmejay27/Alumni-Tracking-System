@@ -30,6 +30,9 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       onLogin('admin.bsba-om', formattedEmail);
     } else if (formattedEmail === 'admin.bsoa@omsc.edu.ph' && password === 'bsoa123') {
       onLogin('admin.bsoa', formattedEmail);
+    } else if (formattedEmail.startsWith('admin') && formattedEmail.endsWith('@omsc.edu.ph')) {
+      // Admin accounts must use their own password; never fall through to an alumni login
+      setError('Invalid credentials. Check the credentials guide below.');
     } else if (formattedEmail.endsWith('@omsc.edu.ph') && password.length > 0) {
       onLogin('alumni', formattedEmail);
     } else {

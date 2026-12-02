@@ -92,12 +92,14 @@ describe('Announcements - posting and deleting', () => {
     expect(screen.queryByText('Post New Announcement')).not.toBeInTheDocument();
   });
 
-  it.fails('KNOWN BUG: after a delete, a new post gets a duplicate ID, so deleting it also deletes another notice', async () => {
+  it('FIXED: after a delete, deleting a new post removes only that post', async () => {
     const user = userEvent.setup();
     render(<Announcements userRole="admin" />);
     await user.click(screen.getAllByRole('button', { name: /delete notice/i })[0]); // removes id 1 -> 2 left
     await post(user, 'New Notice');                                                    // gets id "3" (duplicate)
     await user.click(screen.getAllByRole('button', { name: /delete notice/i })[0]);    // delete the new one
     expect(screen.getByText(ADVISORY)).toBeInTheDocument();                           // id 3 should survive
+    expect(screen.queryByText('New Notice')).not.toBeInTheDocument();
+    expect(screen.getByText(TECH)).toBeInTheDocument();
   });
 });
