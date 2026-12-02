@@ -15,13 +15,13 @@ async function login(email: string, password: string) {
 
 describe('LoginPage', () => {
   it.each([
-    ['admin@omsc.edu.ph', 'admin123', 'admin'],
-    ['admin.beed@omsc.edu.ph', 'beed123', 'admin.beed'],
-    ['admin.bsit@omsc.edu.ph', 'bsit123', 'admin.bsit'],
-    ['admin.bsba-fm@omsc.edu.ph', 'bsbafm123', 'admin.bsba-fm'],
-    ['admin.bsba-om@omsc.edu.ph', 'bsbaom123', 'admin.bsba-om'],
-    ['admin.bsoa@omsc.edu.ph', 'bsoa123', 'admin.bsoa'],
-  ])('logs in %s as role %s', async (email, pw, role) => {
+    ['admin@omsc.edu.ph', 'admin', 'admin123'],
+    ['admin.beed@omsc.edu.ph', 'admin.beed', 'beed123'],
+    ['admin.bsit@omsc.edu.ph', 'admin.bsit', 'bsit123'],
+    ['admin.bsba-fm@omsc.edu.ph', 'admin.bsba-fm', 'bsbafm123'],
+    ['admin.bsba-om@omsc.edu.ph', 'admin.bsba-om', 'bsbaom123'],
+    ['admin.bsoa@omsc.edu.ph', 'admin.bsoa', 'bsoa123'],
+  ])('logs in %s as role %s', async (email, role, pw) => {
     const onLogin = await login(email, pw);
     expect(onLogin).toHaveBeenCalledWith(role, email);
   });

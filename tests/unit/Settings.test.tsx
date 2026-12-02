@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
 import { Settings } from '@/app/components/Settings';
@@ -48,7 +48,7 @@ describe('Settings', () => {
     await user.clear(given);
     await user.type(given, 'juan');
     await user.click(screen.getByRole('button', { name: /save/i }));
-    vi.advanceTimersByTime(1000);
+    await act(async () => { vi.advanceTimersByTime(1000); });
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ givenName: 'JUAN' }));
     vi.useRealTimers();
   });
