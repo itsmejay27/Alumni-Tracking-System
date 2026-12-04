@@ -54,9 +54,13 @@ async function runScenario(browserType, vp) {
   //   Safari/WebKit reports its own cross-frame security check as an error
   // - Firefox warns that it rejected the "__cf_bm" cookie that Cloudflare sets for the Supabase
   //   database server; it is a privacy notice from the browser and nothing on the page breaks
+  // - Firefox reports that the live-update connection (Supabase realtime) "was interrupted while the
+  //   page was loading" when the test leaves a page to open another one; every visitor who changes
+  //   pages causes this, and the new page opens its own connection
   const outside = (text, where = '') =>
     /challenges\.cloudflare\.com/.test(where) || /challenges\.cloudflare\.com/.test(text) ||
-    /Cookie .*__cf_bm.* has been rejected/.test(text);
+    /Cookie .*__cf_bm.* has been rejected/.test(text) ||
+    /The connection to wss:\/\/\S+\/realtime\/\S+ was interrupted while the page was loading/.test(text);
   page.on('pageerror', (e) => {
     if (outside(e.message)) return;
     problems.push(`Script error (${current}): ${e.message}`);
