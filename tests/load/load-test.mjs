@@ -6,6 +6,12 @@
 // once and keeps them (browser cache); later pages only load the page itself. It measures requests per second, response times
 // and errors for every kind of request.
 //
+// Two times are measured for every request:
+//   Server time   = from sending the request until the server starts answering (time to first byte).
+//                   This is how fast the system responds, and the pass rule uses it.
+//   Total time    = server time + downloading the whole file. On a slow home connection this part
+//                   depends on the internet speed of the testing computer, not on the system.
+//
 // Usage (Command Prompt):   npm run test:load
 // Change the load:          set USERS=30&& set DURATION=90&& npm run test:load
 // Test another address:     set TARGET=https://example.com&& npm run test:load
@@ -29,9 +35,11 @@ const UA = 'OMSU-Alumni-Track-load-test';
 
 async function get(url, compressed = true) {
   const headers = compressed ? { 'accept-encoding': 'gzip, br', 'user-agent': UA } : { 'user-agent': UA };
+  const t = performance.now();
   const res = await request(url, { headers, dispatcher });
+  const ttfb = performance.now() - t; // headers arrived: the server has answered
   const body = Buffer.from(await res.body.arrayBuffer());
-  return { status: res.statusCode, server: String(res.headers['server'] || ''), bytes: body.length, text: () => body.toString('utf8') };
+  return { status: res.statusCode, server: String(res.headers['server'] || ''), bytes: body.length, ttfb, text: () => body.toString('utf8') };
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -60,7 +68,7 @@ console.log(`\nYour download speed to the site: about ${mbps.toFixed(1)} Mbps ($
 if (mbps < 5) console.log('Your connection is slow; if the test reports timeouts, run it with fewer users: set USERS=10&& npm run test:load');
 
 const ROUTES = { home: 'Home page (/)', deep: 'Deep link to an inner page (/jobs)', js: 'Main JavaScript file (first visit)', css: 'CSS file (first visit)', page: 'Page visit (all files needed)' };
-const stats = Object.fromEntries(Object.keys(ROUTES).map((k) => [k, { times: [], errors: 0, bytes: 0, why: {} }]));
+const stats = Object.fromEntries(Object.keys(ROUTES).map((k) => [k, { times: [], server: [], errors: 0, bytes: 0, why: {} }]));
 
 async function timed(key, path) {
   const s = stats[key];
@@ -68,6 +76,8 @@ async function timed(key, path) {
   try {
     const r = await get(TARGET + path);
     s.times.push(performance.now() - t);
+    s.server.push(r.ttfb);
+    timed.last = r.ttfb;
     s.bytes += r.bytes;
     if (r.status !== 200) {
       s.errors++;
@@ -78,6 +88,8 @@ async function timed(key, path) {
     return true;
   } catch (e) {
     s.times.push(performance.now() - t);
+    s.server.push(performance.now() - t);
+    timed.last = performance.now() - t;
     s.errors++;
     const reason = e.code || e.message;
     s.why[reason] = (s.why[reason] || 0) + 1;
@@ -95,11 +107,18 @@ async function user(n) {
     const t = performance.now();
     const deep = visit++ % 2 === 1;
     let ok = await timed(deep ? 'deep' : 'home', deep ? '/jobs' : '/');
+    let server = timed.last;
     if (!cached) {
-      ok = (await Promise.all([timed('js', js), timed('css', css)])).every(Boolean) && ok;
+      const files = await Promise.all([
+        timed('js', js).then((k) => [k, timed.last]),
+        timed('css', css).then((k) => [k, timed.last]),
+      ]);
+      ok = files.every(([k]) => k) && ok;
+      server += Math.max(...files.map(([, ms]) => ms)); // the two files load side by side
       cached = ok;
     }
     stats.page.times.push(performance.now() - t);
+    stats.page.server.push(server);
     if (!ok) stats.page.errors++;
     await sleep(THINK_MS);
   }
@@ -116,12 +135,16 @@ const pct = (arr, p) => (arr.length ? arr[Math.min(arr.length - 1, Math.ceil((p 
 const rows = Object.entries(ROUTES).map(([k, name]) => {
   const s = stats[k];
   s.times.sort((a, b) => a - b);
+  s.server.sort((a, b) => a - b);
+  const avg = (arr) => Number((arr.reduce((a, b) => a + b, 0) / (arr.length || 1)).toFixed(1));
   return {
     Route: name,
     'Req/sec': Number((s.times.length / seconds).toFixed(1)),
-    'Avg ms': Number((s.times.reduce((a, b) => a + b, 0) / (s.times.length || 1)).toFixed(1)),
-    'p99 ms': Math.round(pct(s.times, 99)),
-    'Total requests': s.times.length,
+    'Server avg ms': avg(s.server),
+    'Server p99 ms': Math.round(pct(s.server, 99)),
+    'Total avg ms': avg(s.times),
+    'Total p99 ms': Math.round(pct(s.times, 99)),
+    Requests: s.times.length,
     Errors: s.errors,
   };
 });
@@ -130,17 +153,21 @@ for (const [k, name] of Object.entries(ROUTES)) {
   const list = Object.entries(stats[k].why);
   if (list.length) console.log(`Errors on ${name}: ${list.map(([r, n]) => `${r} x${n}`).join(', ')}`);
 }
-const requests = rows.slice(0, 4).reduce((a, r) => a + r['Total requests'], 0);
+const requests = rows.slice(0, 4).reduce((a, r) => a + r.Requests, 0);
 const errors = rows.slice(0, 4).reduce((a, r) => a + r.Errors, 0);
 const mb = Object.values(stats).slice(0, 4).reduce((a, s) => a + s.bytes, 0) / 1048576;
 console.log(`Pages opened: ${stats.page.times.length}, requests: ${requests}, errors: ${errors}, data received: ${mb.toFixed(1)} MB`);
 
-const failed = rows.filter((r) => r.Errors > 0 || r['p99 ms'] > P99_LIMIT_MS);
+console.log('Server = time until the server starts answering. Total = server time + downloading the file on this computer\'s connection.');
+const failed = rows.filter((r) => r.Errors > 0 || r['Server p99 ms'] > P99_LIMIT_MS);
+const slowDownload = rows.filter((r) => r['Total p99 ms'] > P99_LIMIT_MS);
 if (failed.length) {
-  console.log(`FAIL: ${failed.map((r) => r.Route).join(', ')} had errors or p99 over ${P99_LIMIT_MS} ms`);
+  console.log(`FAIL: ${failed.map((r) => r.Route).join(', ')} had errors or a server p99 over ${P99_LIMIT_MS} ms`);
   const all = Object.values(stats).flatMap((s) => Object.keys(s.why)).join(' ');
   if (/TIMEOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN/.test(all))
     console.log('Timeouts come from this computer\'s internet connection, not the server. Try fewer users: set USERS=10&& npm run test:load');
   process.exit(1);
 }
-console.log(`PASS: no errors and 99% of requests answered in under ${P99_LIMIT_MS} ms`);
+console.log(`PASS: no errors and the server started answering 99% of requests in under ${P99_LIMIT_MS} ms`);
+if (slowDownload.length)
+  console.log(`Note: on this computer's connection (about ${mbps.toFixed(1)} Mbps), the full download took over ${P99_LIMIT_MS} ms for the slowest 1% of: ${slowDownload.map((r) => r.Route).join(', ')}`);

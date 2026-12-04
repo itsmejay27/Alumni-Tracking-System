@@ -28,7 +28,11 @@ Runs against **https://omsualumnitrack.site**. Simulates 20 users browsing at th
 60 seconds. Users arrive one after another over the first 20 seconds (as real visitors do); each user
 opens a page like a browser (page + JavaScript + CSS, the last two only once because browsers keep
 them), waits 1 second, and opens another page. It first prints your download speed to the site.
-Passes when there are no errors and 99% of requests are answered in under 2 seconds.
+Two times are shown for every request: **Server** (time until the server starts answering, also
+called time to first byte) and **Total** (server time plus downloading the file on your own
+connection). Passes when there are no errors and the server starts answering 99% of requests in
+under 2 seconds. On a slow home connection the Total time can be much higher; that is your internet
+speed, not the system.
 
 Change the load: `set USERS=30&& set DURATION=90&& npm run test:load`
 
