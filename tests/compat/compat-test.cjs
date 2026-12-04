@@ -33,11 +33,30 @@ async function open(page, url) {
   for (let attempt = 1; ; attempt++) {
     try {
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 });
+      // Let pictures (like the logo) finish downloading, so leaving the page later does not cut
+      // a download in half (Firefox then reports "Image corrupt or truncated")
+      await page.waitForLoadState('load', { timeout: 60000 }).catch(() => {});
       return;
     } catch (e) {
       if (attempt >= 2 || !/Timeout/.test(e.message)) throw e;
     }
   }
+}
+
+// The site scrolls smoothly (CSS scroll-behavior: smooth). On Safari/WebKit phones a click can land
+// while the page is still gliding to the button, so it misses. Scroll first, wait until the page
+// stops moving, then click, the way a person waits for the page before tapping.
+async function tap(locator) {
+  await locator.scrollIntoViewIfNeeded();
+  await locator.page().waitForFunction(() => new Promise((done) => {
+    let last = window.scrollY, still = 0;
+    const tick = () => {
+      if (window.scrollY === last) still++; else { still = 0; last = window.scrollY; }
+      if (still >= 5) done(true); else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }), null, { timeout: 15000 }).catch(() => {});
+  await locator.click();
 }
 
 async function runScenario(browserType, vp) {
@@ -85,23 +104,23 @@ async function runScenario(browserType, vp) {
 
     // 2. FAQ opens
     step('FAQ');
-    await page.getByRole('button', { name: 'Who can create an account?' }).click();
+    await tap(page.getByRole('button', { name: 'Who can create an account?' }));
     await page.getByText(/OMSU graduates who are in the University graduate records/).waitFor({ timeout: 15000 });
 
     // 3. Terms of Use and Privacy Policy pop-ups open and close
     for (const doc of ['Terms of Use', 'Privacy Policy']) {
       step(doc);
-      await page.getByRole('button', { name: doc }).first().click();
+      await tap(page.getByRole('button', { name: doc }).first());
       const dialog = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: doc }) });
       await dialog.waitFor({ timeout: 15000 });
       await checkOverflow(page, doc, problems);
-      await dialog.getByRole('button', { name: 'Close' }).first().click();
+      await tap(dialog.getByRole('button', { name: 'Close' }).first());
       await dialog.waitFor({ state: 'detached', timeout: 15000 });
     }
 
     // 4. Sign-in panel: shows the form, checks empty fields, reveals the password, opens "Forgot password"
     step('sign-in panel');
-    await page.getByRole('button', { name: 'I already have an account' }).click();
+    await tap(page.getByRole('button', { name: 'I already have an account' }));
     const panel = page.getByRole('dialog');
     await panel.locator('input[type=email]').waitFor();
     await checkOverflow(page, 'Sign-in panel', problems);
@@ -117,7 +136,7 @@ async function runScenario(browserType, vp) {
 
     // 5. Sign-up panel: all fields shown, password strength meter works
     step('sign-up panel');
-    await page.getByRole('button', { name: 'Create an alumni account' }).click();
+    await tap(page.getByRole('button', { name: 'Create an alumni account' }));
     await page.getByPlaceholder('Juan').waitFor();
     for (const sel of ['input[placeholder="Dela Cruz"]', 'input[type=date]', 'select', 'input[type=email]', 'input[type=checkbox]']) {
       if (!(await page.getByRole('dialog').locator(sel).count())) problems.push(`Sign-up form is missing ${sel}`);
