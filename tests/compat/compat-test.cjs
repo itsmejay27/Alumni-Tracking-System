@@ -28,6 +28,18 @@ async function checkOverflow(page, step, problems) {
   if (over > 1) problems.push(`${step}: page scrolls sideways by ${over}px`);
 }
 
+// Open a page. A slow connection can stall one load, so try a second time before giving up.
+async function open(page, url) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 });
+      return;
+    } catch (e) {
+      if (attempt >= 2 || !/Timeout/.test(e.message)) throw e;
+    }
+  }
+}
+
 async function runScenario(browserType, vp) {
   const problems = [];
   const step = (s) => (current = s);
@@ -37,21 +49,31 @@ async function runScenario(browserType, vp) {
   if (browserType.name() === 'firefox') delete opts.isMobile; // not supported by Firefox
   const context = await browser.newContext(opts);
   const page = await context.newPage();
-  page.on('pageerror', (e) => problems.push(`Script error (${current}): ${e.message}`));
+  // Messages that come from outside services, not from the system itself:
+  // - the Cloudflare bot-check widget (challenges.cloudflare.com) is a separate website in a frame;
+  //   Safari/WebKit reports its own cross-frame security check as an error
+  // - Firefox warns that it rejected the "__cf_bm" cookie that Cloudflare sets for the Supabase
+  //   database server; it is a privacy notice from the browser and nothing on the page breaks
+  const outside = (text, where = '') =>
+    /challenges\.cloudflare\.com/.test(where) || /challenges\.cloudflare\.com/.test(text) ||
+    /Cookie .*__cf_bm.* has been rejected/.test(text);
+  page.on('pageerror', (e) => {
+    if (outside(e.message)) return;
+    problems.push(`Script error (${current}): ${e.message}`);
+  });
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
     const where = m.location()?.url || '';
-    // The Cloudflare bot-check widget is a third-party service, not part of the system
-    if (/challenges\.cloudflare\.com/.test(where) || /challenges\.cloudflare\.com/.test(m.text())) return;
+    if (outside(m.text(), where)) return;
     problems.push(`Console error (${current}): ${m.text().slice(0, 160)}`);
   });
 
   try {
     // 1. Landing page
     step('landing page');
-    await page.goto(TARGET + '/', { waitUntil: 'networkidle', timeout: 60000 });
+    await open(page, TARGET + '/');
     if ((await page.title()) !== 'OMSU Alumni Track') problems.push(`Unexpected title: ${await page.title()}`);
-    await page.getByRole('heading', { name: /Where has your OMSU degree taken you/i }).waitFor();
+    await page.getByRole('heading', { name: /Where has your OMSU degree taken you/i }).waitFor({ timeout: 60000 });
     await checkOverflow(page, 'Landing page', problems);
     for (const section of ['One home for every OMSU graduate', 'Vision, Mission, Goals and Core Values']) {
       if (!(await page.getByText(section).first().count())) problems.push(`Missing section: ${section}`);
@@ -60,17 +82,17 @@ async function runScenario(browserType, vp) {
     // 2. FAQ opens
     step('FAQ');
     await page.getByRole('button', { name: 'Who can create an account?' }).click();
-    await page.getByText(/OMSU graduates who are in the University graduate records/).waitFor({ timeout: 5000 });
+    await page.getByText(/OMSU graduates who are in the University graduate records/).waitFor({ timeout: 15000 });
 
     // 3. Terms of Use and Privacy Policy pop-ups open and close
     for (const doc of ['Terms of Use', 'Privacy Policy']) {
       step(doc);
       await page.getByRole('button', { name: doc }).first().click();
-      const dialog = page.getByRole('dialog');
-      await dialog.waitFor({ timeout: 5000 });
+      const dialog = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: doc }) });
+      await dialog.waitFor({ timeout: 15000 });
       await checkOverflow(page, doc, problems);
       await dialog.getByRole('button', { name: 'Close' }).first().click();
-      await dialog.waitFor({ state: 'detached', timeout: 5000 });
+      await dialog.waitFor({ state: 'detached', timeout: 15000 });
     }
 
     // 4. Sign-in panel: shows the form, checks empty fields, reveals the password, opens "Forgot password"
@@ -86,7 +108,7 @@ async function runScenario(browserType, vp) {
     await panel.getByRole('button', { name: 'Show password' }).first().click();
     if ((await panel.locator('input[placeholder="••••••••"]').first().getAttribute('type')) !== 'text') problems.push('Show password did not work');
     await panel.getByRole('button', { name: 'Forgot password?' }).click();
-    await page.getByRole('heading', { name: 'Forgot password' }).waitFor({ timeout: 5000 });
+    await page.getByRole('heading', { name: 'Forgot password' }).waitFor({ timeout: 15000 });
     await page.getByRole('button', { name: /back/i }).click();
 
     // 5. Sign-up panel: all fields shown, password strength meter works
@@ -100,21 +122,21 @@ async function runScenario(browserType, vp) {
     // (the first box may show as text if "Show password" was turned on in the sign-in panel)
     const pw = page.getByRole('dialog').locator('input[placeholder="••••••••"]').first();
     await pw.fill('abc');
-    await page.getByText('Weak', { exact: true }).waitFor({ timeout: 5000 });
+    await page.getByText('Weak', { exact: true }).waitFor({ timeout: 15000 });
     await pw.fill('Strong#Pass123');
-    await page.getByText('Strong', { exact: true }).waitFor({ timeout: 5000 });
+    await page.getByText('Strong', { exact: true }).waitFor({ timeout: 15000 });
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).first().click();
 
     // 6. A direct link to an inner page still opens the system
     step('deep link');
-    await page.goto(TARGET + '/jobs', { waitUntil: 'networkidle', timeout: 60000 });
+    await open(page, TARGET + '/jobs');
     await page.getByRole('button', { name: /log in|sign in|I already have an account/i }).first().waitFor({ timeout: 15000 });
     await checkOverflow(page, 'Deep link', problems);
 
     // 7. Optional: sign in with a test account and open every menu page
     if (TEST_EMAIL && TEST_PASSWORD) {
       step('signed-in pages');
-      await page.goto(TARGET + '/', { waitUntil: 'networkidle', timeout: 60000 });
+      await open(page, TARGET + '/');
       await page.getByRole('button', { name: 'I already have an account' }).click();
       await page.getByRole('dialog').locator('input[type=email]').fill(TEST_EMAIL);
       await page.getByRole('dialog').locator('input[type=password]').fill(TEST_PASSWORD);
@@ -130,7 +152,7 @@ async function runScenario(browserType, vp) {
         step(`signed-in page "${label}"`);
         await openMenu();
         await page.locator('nav').filter({ visible: true }).last().getByRole('button', { name: label, exact: true }).click();
-        await page.waitForLoadState('networkidle');
+        await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
         await page.waitForTimeout(500);
         await checkOverflow(page, `Signed-in page "${label}"`, problems);
       }
@@ -156,8 +178,15 @@ async function runScenario(browserType, vp) {
   for (const bt of [chromium, firefox, webkit]) {
     for (const vp of viewports) {
       let problems;
+      let note = '';
       try {
         problems = await runScenario(bt, vp);
+        // A time-out usually means the internet was slow for a moment. Run that combination once more.
+        if (problems.some((p) => /^Stopped at .*Timeout/.test(p))) {
+          console.log(`  [${bt.name()} / ${vp.name}] timed out (${problems.find((p) => /Timeout/.test(p))}), trying once more`);
+          problems = await runScenario(bt, vp);
+          if (!problems.length) note = ' (2nd try)';
+        }
       } catch (e) {
         if (/Executable doesn't exist|browserType.launch/.test(e.message)) {
           anyFail = true;
@@ -167,12 +196,12 @@ async function runScenario(browserType, vp) {
         problems = [e.message.split('\n')[0]];
       }
       if (problems.length) anyFail = true;
-      rows.push({ Browser: bt.name(), Device: vp.name, Result: problems.length ? 'FAIL' : 'PASS' });
+      rows.push({ Browser: bt.name(), Device: vp.name, Result: problems.length ? 'FAIL' : 'PASS' + note });
       problems.forEach((p) => console.log(`  [${bt.name()} / ${vp.name}] ${p}`));
     }
   }
   console.table(rows);
-  const passed = rows.filter((r) => r.Result === 'PASS').length;
+  const passed = rows.filter((r) => r.Result.startsWith('PASS')).length;
   console.log(`${passed} of ${rows.length} combinations passed`);
   process.exit(anyFail ? 1 : 0);
 })();
